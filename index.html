@@ -40,7 +40,7 @@ main{padding:4px 12px calc(96px + env(safe-area-inset-bottom));display:flex;flex
   padding:10px 12px calc(10px + env(safe-area-inset-bottom));
   background:rgba(242,242,245,.86);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
   border-top:1px solid var(--line);z-index:10}
-.bar .btn{flex:1;max-width:170px}
+.bar .btn{flex:1;max-width:420px}
 
 /* ボトムシート：スプリング（少しオーバーシュート）で下から出る */
 .backdrop{position:fixed;inset:0;background:rgba(0,0,0,.35);opacity:0;pointer-events:none;
@@ -70,6 +70,7 @@ input[type=color]{width:100%;height:42px;border:1px solid var(--line);border-rad
 .stepper{display:flex;align-items:center;gap:10px}
 .stepper output{min-width:3em;text-align:center;font-weight:700;font-size:18px}
 .font-sample{margin-top:8px;padding:12px;border-radius:10px;background:#000;color:#fff;font-size:20px;text-align:center;line-height:1.4}
+.layout-head{margin:26px -16px 0;padding:12px 16px 4px;border-top:8px solid #f2f2f5;font-weight:700;font-size:15px}
 .check{display:flex;align-items:center;gap:8px;font-size:15px;margin-top:14px}
 .check input{width:20px;height:20px}
 
@@ -93,12 +94,10 @@ input[type=color]{width:100%;height:42px;border:1px solid var(--line);border-rad
 
 <main>
   <canvas id="preview" aria-label="コラージュのプレビュー"></canvas>
-  <p class="hint">マスをタップすると、写真・切り抜き・キャプションを編集できます</p>
+  <p class="hint">マスをタップすると、写真・キャプション・全体のレイアウトを編集できます</p>
 </main>
 
 <nav class="bar">
-  <button class="btn" id="btnAdd">📷 写真追加</button>
-  <button class="btn" id="btnSettings">⚙️ レイアウト</button>
   <button class="btn primary" id="btnExport">書き出し</button>
 </nav>
 
@@ -132,13 +131,10 @@ input[type=color]{width:100%;height:42px;border:1px solid var(--line);border-rad
     <button class="btn small" id="btnSwapPrev">← 前と入れ替え</button>
     <button class="btn small" id="btnSwapNext">次と入れ替え →</button>
   </div>
-  <div class="row"><button class="btn primary" id="btnEditDone">完了</button></div>
-</section>
+  <div class="row"><button class="btn small" id="btnAddMulti">📷 写真をまとめて追加（空きマスへ順に）</button></div>
 
-<!-- レイアウト設定 -->
-<section class="sheet" id="sheetSettings" aria-label="レイアウト設定">
-  <div class="grab"></div>
-  <div class="sheet-head"><h2>レイアウト</h2><button class="btn small" data-close>閉じる</button></div>
+  <div class="layout-head">全体のレイアウト（すべてのマスに共通）</div>
+  <div id="layoutPanel">
 
   <label class="f">マス数</label>
   <div class="stepper">
@@ -163,7 +159,7 @@ input[type=color]{width:100%;height:42px;border:1px solid var(--line);border-rad
   </div>
   <label class="f">フォント</label>
   <select data-key="font" id="fontSelect"></select>
-  <div id="fontSample" class="font-sample">冬のメイク前必須‼️ ABC 123</div>
+  <div id="fontSample" class="font-sample">あいうえお‼️愛上大123ABC</div>
   <p class="small-note" id="fontStatus" style="text-align:left"></p>
 
   <label class="f">文字サイズ <span data-show="fontScale"></span></label>
@@ -191,7 +187,10 @@ input[type=color]{width:100%;height:42px;border:1px solid var(--line);border-rad
     <button class="btn small danger" id="btnClearAll">すべてクリア</button>
     <button class="btn small" id="btnResetLayout">レイアウトを初期値に</button>
   </div>
+  </div>
+  <div class="row"><button class="btn primary" id="btnEditDone">完了</button></div>
 </section>
+
 
 <!-- 書き出し -->
 <section class="sheet" id="sheetExport" aria-label="書き出し">
@@ -547,7 +546,7 @@ function removeCellImage(c) {
 
 /* ---------- まとめて追加 ---------- */
 const fileMulti = $('#fileMulti'), fileOne = $('#fileOne');
-$('#btnAdd').addEventListener('click', () => fileMulti.click());
+$('#btnAddMulti').addEventListener('click', () => fileMulti.click());
 fileMulti.addEventListener('change', async () => {
   const files = [...fileMulti.files]; fileMulti.value = '';
   if (!files.length || !ready) return;
@@ -584,7 +583,7 @@ fileMulti.addEventListener('change', async () => {
 const ec = $('#editCanvas'), zoomRange = $('#zoomRange'), capInput = $('#capInput');
 function openEditor(i) {
   openSheet($('#sheetEdit'));
-  editIndex = i; fillEditor();
+  editIndex = i; syncSettingsUI(); fillEditor();
 }
 function fillEditor() {
   const c = cells[editIndex];
@@ -711,9 +710,8 @@ $('#btnEditDone').addEventListener('click', closeSheets);
   sel.addEventListener('change', upd); document.addEventListener('change', e => { if (e.target.dataset && e.target.dataset.key === 'bold') upd(); });
   window._updFontSample = upd;
 })();
-$('#btnSettings').addEventListener('click', () => { syncSettingsUI(); openSheet($('#sheetSettings')); });
 function syncSettingsUI() {
-  document.querySelectorAll('#sheetSettings [data-key]').forEach(el => {
+  document.querySelectorAll('#layoutPanel [data-key]').forEach(el => {
     const v = S[el.dataset.key];
     if (el.type === 'checkbox') el.checked = !!v;
     else if (el.tagName === 'SELECT') {
@@ -725,18 +723,24 @@ function syncSettingsUI() {
   $('#countOut').textContent = S.count;
   if (window._updFontSample) window._updFontSample();
 }
-document.querySelectorAll('#sheetSettings [data-key]').forEach(el => {
+document.querySelectorAll('#layoutPanel [data-key]').forEach(el => {
   el.addEventListener(el.type === 'range' ? 'input' : 'change', () => {
     const t = el.dataset.type;
     S[el.dataset.key] = t === 'int' ? parseInt(el.value, 10) : t === 'float' ? parseFloat(el.value) : t === 'bool' ? el.checked : el.value;
     document.querySelectorAll(`[data-show="${el.dataset.key}"]`).forEach(s => s.textContent = S[el.dataset.key]);
-    schedule();
+    refreshEditor(); schedule();
   });
   if (el.type === 'color') el.addEventListener('input', () => { S[el.dataset.key] = el.value; schedule(); });
 });
-$('#countMinus').addEventListener('click', () => { S.count = Math.max(1, S.count - 1); syncSettingsUI(); schedule(); });
-$('#countPlus').addEventListener('click', () => { S.count = Math.min(MAX_CELLS, S.count + 1); ensureCells(S.count); syncSettingsUI(); schedule(); });
-$('#btnResetLayout').addEventListener('click', () => { const n = S.count; S = { ...DEF, count: n }; syncSettingsUI(); schedule(); });
+// マス数・列数・比率などが変わったら、編集中のマスの情報を出し直す（マスが減って範囲外になったら最後のマスへ）
+function refreshEditor() {
+  if (editIndex < 0) return;
+  if (editIndex >= S.count) editIndex = S.count - 1;
+  fillEditor();
+}
+$('#countMinus').addEventListener('click', () => { S.count = Math.max(1, S.count - 1); syncSettingsUI(); refreshEditor(); schedule(); });
+$('#countPlus').addEventListener('click', () => { S.count = Math.min(MAX_CELLS, S.count + 1); ensureCells(S.count); syncSettingsUI(); refreshEditor(); schedule(); });
+$('#btnResetLayout').addEventListener('click', () => { const n = S.count; S = { ...DEF, count: n }; syncSettingsUI(); refreshEditor(); schedule(); });
 let clearArmT = 0;
 $('#btnClearAll').addEventListener('click', async e => {
   const btn = e.currentTarget;
@@ -844,7 +848,7 @@ async function restore() {
 
 /* ---------- 起動 ---------- */
 (async () => {
-  const lockBtns = ['#btnAdd', '#btnSettings', '#btnExport'].map(q => $(q));
+  const lockBtns = ['#btnExport', '#btnAddMulti'].map(q => $(q));
   lockBtns.forEach(b => b.disabled = true);      // 復元が終わるまで操作させない（復元中の追加が上書きされるのを防ぐ）
   ensureCells(S.count); schedule();
   await restore();
