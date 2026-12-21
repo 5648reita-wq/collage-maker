@@ -46,14 +46,17 @@ main{padding:4px 12px calc(96px + env(safe-area-inset-bottom));display:flex;flex
 .backdrop{position:fixed;inset:0;background:rgba(0,0,0,.35);opacity:0;pointer-events:none;
   transition:opacity .25s ease;z-index:20}
 .backdrop.open{opacity:1;pointer-events:auto}
-.sheet{position:fixed;left:0;right:0;bottom:0;margin:0 auto;max-width:560px;max-height:90vh;overflow:auto;
+.sheet{position:fixed;left:0;right:0;bottom:0;margin:0 auto;max-width:560px;max-height:90vh;max-height:90dvh;
+  max-height:calc(var(--vvh, 100dvh) - 56px); /* 実際に見えている高さ(visualViewport)基準 */
+  overflow-y:auto;-webkit-overflow-scrolling:touch;touch-action:pan-y;
   background:var(--panel);border-radius:18px 18px 0 0;z-index:30;
   padding:8px 16px calc(18px + env(safe-area-inset-bottom));
   transform:translateY(110%);transition:transform .45s var(--spring);
   box-shadow:0 -6px 30px rgba(0,0,0,.18);overscroll-behavior:contain}
 .sheet.open{transform:translateY(0)}
 .grab{width:40px;height:5px;border-radius:3px;background:#d4d4db;margin:2px auto 10px}
-.sheet-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
+.sheet-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 -16px 10px;padding:8px 16px;
+  position:sticky;top:-8px;background:var(--panel);z-index:2;border-bottom:1px solid var(--line)} /* 見出しと閉じるを常に表示 */
 .sheet-head h2{font-size:16px;margin:0}
 .row{display:flex;gap:8px;margin:10px 0;flex-wrap:wrap}
 .row .btn{flex:1}
@@ -70,7 +73,7 @@ input[type=color]{width:100%;height:42px;border:1px solid var(--line);border-rad
 .check input{width:20px;height:20px}
 
 .edit-wrap{display:flex;justify-content:center}
-#editCanvas{touch-action:none;border-radius:8px;background:#eee;display:block}
+#editCanvas{touch-action:none;border-radius:8px;background:#eee;display:block;cursor:pointer}
 .small-note{font-size:12px;color:var(--sub);margin:6px 0 0;text-align:center}
 
 #exportImg{width:100%;max-height:52vh;object-fit:contain;background:#f4f4f6;border-radius:8px;display:block}
@@ -117,10 +120,10 @@ input[type=color]{width:100%;height:42px;border:1px solid var(--line);border-rad
     <button class="btn small" id="btnReset">位置リセット</button>
     <button class="btn small danger" id="btnRemove">写真を外す</button>
   </div>
-  <label class="f">キャプション（改行・絵文字OK）</label>
-  <textarea id="capInput" placeholder="例）CANMAKE クリアヴェールセッティングパウダー&#10;これもバズってて購入🛒"></textarea>
-  <label class="f">写真なしの時に出す大きな文字（任意）</label>
-  <textarea id="bigInput" style="min-height:60px" placeholder="例）正反対な君と僕&#10;氷の城壁"></textarea>
+  <label class="check"><input type="checkbox" id="joinRight"> 右のマスとキャプションを1つにまとめる</label>
+  <label class="check"><input type="checkbox" id="rowBleed"> この行をすき間なし（端までぴったり）にする</label>
+  <label class="f" id="capLabel">キャプション（改行・絵文字OK）</label>
+  <textarea id="capInput"></textarea>
   <div class="row">
     <button class="btn small" id="btnSwapPrev">← 前と入れ替え</button>
     <button class="btn small" id="btnSwapNext">次と入れ替え →</button>
@@ -172,7 +175,6 @@ input[type=color]{width:100%;height:42px;border:1px solid var(--line);border-rad
 
   <div class="grid2">
     <div><label class="f">背景色</label><input type="color" data-key="bg"></div>
-    <div><label class="f">大きな文字の色</label><input type="color" data-key="bigColor"></div>
     <div><label class="f">キャプション背景</label><input type="color" data-key="capBg"></div>
     <div><label class="f">キャプション文字</label><input type="color" data-key="capFg"></div>
   </div>
@@ -205,6 +207,12 @@ input[type=color]{width:100%;height:42px;border:1px solid var(--line);border-rad
 <script>
 'use strict';
 const $ = s => document.querySelector(s);
+// 実際に見えている画面の高さ（Safariのアドレスバー・ツールバー・キーボードを除く）をCSSへ渡す
+function setVVH() {
+  const h = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+  document.documentElement.style.setProperty('--vvh', Math.round(h) + 'px');
+}
+setVVH();
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const MAX_CELLS = 24;
 const MAX_CANVAS_AREA = 16_000_000; // iOS Safari の上限(約16.7M px)より少し下
@@ -218,11 +226,11 @@ const FONTS = {
 };
 // hPerW = 写真の縦÷横（1=正方形, 1.25=横4:縦5, 0.75=横4:縦3）
 const DEF = { count: 8, cols: 2, hPerW: 1, capMode: 'overlay', font: 'gothic', fontScale: 22, bold: false,
-  margin: 10, gap: 10, bg: '#ffffff', capBg: '#000000', capFg: '#ffffff', bigColor: '#3a8fd8', outW: 1080 };
+  margin: 0, gap: 0, /* 初期状態は写真をすき間なく並べる */ bleedRows: [], bg: '#ffffff', capBg: '#000000', capFg: '#ffffff', outW: 1080 };
 let S = { ...DEF };
 let cells = [];
 let uid = Date.now();
-const newCell = () => ({ imgId: null, img: null, loading: false, zoom: 1, panX: 0, panY: 0, caption: '', bigText: '' });
+const newCell = () => ({ imgId: null, img: null, loading: false, zoom: 1, panX: 0, panY: 0, caption: '', joinRight: false });
 const ensureCells = n => { while (cells.length < n) cells.push(newCell()); };
 
 /* ---------- 文字の折り返し（書記素単位＝絵文字を割らない＋簡易禁則） ---------- */
@@ -258,33 +266,56 @@ function wrapText(ctx, text, maxW) {
 const fontStr = (px, bold = S.bold) => `${bold ? 700 : 400} ${px}px ${FONTS[S.font] || FONTS.gothic}`;
 
 /* ---------- レイアウト計算 ---------- */
+/* 行ごとの「すき間なし」：その行は左右の余白・マス間のすき間が0。すき間なしの行どうしは縦のすき間も0
+   キャプション結合：cells[i].joinRight が true なら右隣（同じ行）とキャプションを1つにまとめる。
+   まとめたグループの先頭マス（leader）のキャプションを、グループ全体の中央に1つだけ描く */
+const isBleedRow = r => !!(S.bleedRows && S.bleedRows[r]);
+function leaderOf(i) { while (i % S.cols > 0 && cells[i - 1] && cells[i - 1].joinRight) i--; return i; }
 function computeLayout(ctx, W) {
-  const k = W / 1080, M = S.margin * k, G = S.gap * k, cols = S.cols;
-  const cw = (W - 2 * M - (cols - 1) * G) / cols, ph = cw * S.hPerW;
+  const k = W / 1080, M = S.margin * k, G = S.gap * k, cols = S.cols, n = S.count;
   const fs = S.fontScale * W / 1000, lh = fs * 1.4, padX = fs * 0.7, padY = fs * 0.5, capGap = fs * 0.5;
   const overlay = S.capMode === 'overlay';
-  const maxTW = (overlay ? cw * 0.88 : cw) - 2 * padX;
-  ctx.font = fontStr(fs);
+  const rows = Math.ceil(n / cols);
   const items = [];
-  for (let i = 0; i < S.count; i++) {
+  // 1) 横方向の位置とサイズ
+  for (let r = 0; r < rows; r++) {
+    const bleed = isBleedRow(r), mx = bleed ? 0 : M, g = bleed ? 0 : G;
+    const cw = (W - 2 * mx - (cols - 1) * g) / cols, ph = cw * S.hPerW;
+    for (let c = 0; c < cols; c++) {
+      const i = r * cols + c; if (i >= n) break;
+      items[i] = { x: mx + c * (cw + g), w: cw, h: ph, row: r, lines: [], bw: 0, bh: 0, lead: i };
+    }
+  }
+  // 2) キャプション（結合グループ単位で折り返し）
+  ctx.font = fontStr(fs);
+  for (let i = 0; i < n; i++) {
+    if (leaderOf(i) !== i) { items[i].lead = leaderOf(i); continue; }
+    let last = i;
+    while (last % cols < cols - 1 && last + 1 < n && cells[last].joinRight) last++;
+    const it = items[i], spanX = it.x, spanW = items[last].x + items[last].w - it.x;
+    Object.assign(it, { spanX, spanW, span: last - i + 1 });
     const cap = cells[i].caption.replace(/\s+$/, '');
+    const maxTW = (overlay ? spanW * (it.span > 1 ? 0.8 : 0.88) : spanW) - 2 * padX;
     const lines = cap ? wrapText(ctx, cap, maxTW) : [];
     let tw = 0; for (const l of lines) tw = Math.max(tw, ctx.measureText(l).width);
-    items.push({ lines, bw: lines.length ? Math.min(tw + 2 * padX, overlay ? cw * 0.93 : cw) : 0,
-                 bh: lines.length ? lines.length * lh + 2 * padY : 0 });
+    it.lines = lines;
+    it.bw = lines.length ? Math.min(tw + 2 * padX, overlay ? spanW * 0.93 : spanW) : 0;
+    it.bh = lines.length ? lines.length * lh + 2 * padY : 0;
   }
-  const rows = Math.ceil(S.count / cols);
-  let y = M;
+  // 3) 縦方向
+  let y = 0;
   for (let r = 0; r < rows; r++) {
+    const bleed = isBleedRow(r);
+    if (r === 0) y = bleed ? 0 : M;
+    else y += (bleed && isBleedRow(r - 1)) ? 0 : G;
     let extra = 0;
-    if (!overlay) for (let c = 0; c < cols; c++) { const it = items[r * cols + c]; if (it && it.bh) extra = Math.max(extra, it.bh + capGap); }
-    for (let c = 0; c < cols; c++) {
-      const i = r * cols + c; if (i >= S.count) break;
-      Object.assign(items[i], { x: M + c * (cw + G), y, w: cw, h: ph, rowExtra: extra });
-    }
-    y += ph + extra + G;
+    for (let c = 0; c < cols; c++) { const it = items[r * cols + c]; if (!overlay && it && it.bh) extra = Math.max(extra, it.bh + capGap); }
+    let ph = 0;
+    for (let c = 0; c < cols; c++) { const it = items[r * cols + c]; if (!it) break; it.y = y; it.rowExtra = extra; ph = it.h; }
+    y += ph + extra;
   }
-  return { W, H: Math.round(y - G + M), items, fs, lh, padY, capGap, overlay };
+  const H = Math.round(y + (isBleedRow(rows - 1) ? 0 : M));
+  return { W, H, items, fs, lh, padY, capGap, overlay };
 }
 
 /* ---------- 描画 ---------- */
@@ -303,28 +334,17 @@ function drawCover(ctx, img, x, y, w, h, c) {
   ctx.restore();
 }
 function drawCaption(ctx, it, L) {
-  const bx = it.x + (it.w - it.bw) / 2;
+  const cx = it.spanX + it.spanW / 2;                 // 結合時はグループ全体の中央
+  const bx = cx - it.bw / 2;
   const by = L.overlay ? it.y + it.h - it.w * 0.05 - it.bh : it.y + it.h + L.capGap;
   ctx.fillStyle = S.capBg; ctx.fillRect(bx, by, it.bw, it.bh);
   ctx.fillStyle = S.capFg; ctx.font = fontStr(L.fs);
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  it.lines.forEach((l, j) => ctx.fillText(l, it.x + it.w / 2, by + L.padY + L.lh * (j + 0.5)));
-}
-function drawBig(ctx, text, it) {
-  const fs = it.w * 0.1, lh = fs * 1.3, pad = fs * 0.6;
-  ctx.font = fontStr(fs, true);
-  const lines = wrapText(ctx, text.replace(/\s+$/, ''), it.w * 0.84 - 2 * pad);
-  let tw = 0; for (const l of lines) tw = Math.max(tw, ctx.measureText(l).width);
-  const bw = Math.min(tw + 2 * pad, it.w * 0.94), bh = lines.length * lh + 2 * pad;
-  const bx = it.x + (it.w - bw) / 2, by = it.y + (it.h - bh) / 2 - it.h * 0.08;
-  ctx.strokeStyle = S.bigColor; ctx.globalAlpha = 0.35; ctx.lineWidth = Math.max(2, it.w * 0.008);
-  ctx.strokeRect(bx, by, bw, bh); ctx.globalAlpha = 1;
-  ctx.fillStyle = S.bigColor; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  lines.forEach((l, j) => ctx.fillText(l, it.x + it.w / 2, by + pad + lh * (j + 0.5)));
+  it.lines.forEach((l, j) => ctx.fillText(l, cx, by + L.padY + L.lh * (j + 0.5)));
 }
 function drawPlaceholder(ctx, it, i, loading) {
   ctx.fillStyle = loading ? '#e4e4ea' : '#f3f3f6'; ctx.fillRect(it.x, it.y, it.w, it.h); // スケルトン
-  if (!loading) {
+  if (!loading) {   // 空きマスの境目（プレビューのみ。書き出しには出ない）
     ctx.save(); ctx.setLineDash([it.w * 0.03, it.w * 0.02]); ctx.strokeStyle = '#c9c9d2';
     ctx.lineWidth = Math.max(2, it.w * 0.006); ctx.strokeRect(it.x + 4, it.y + 4, it.w - 8, it.h - 8); ctx.restore();
   }
@@ -344,10 +364,10 @@ function render(canvas, forExport, scale = 1) {
   L.items.forEach((it, i) => {
     const c = cells[i];
     if (c.img) drawCover(ctx, c.img, it.x, it.y, it.w, it.h, c);
-    else if (c.bigText.trim()) drawBig(ctx, c.bigText, it);
     else if (!forExport) drawPlaceholder(ctx, it, i, c.loading);
-    if (it.lines.length) drawCaption(ctx, it, L);
   });
+  // キャプションは全写真のあとに描く（2マスにまたがる黒帯が右の写真に隠れないように）
+  L.items.forEach(it => { if (it.lines.length) drawCaption(ctx, it, L); });
   return L;
 }
 
@@ -387,7 +407,7 @@ function closeSheets() {
   backdrop.classList.remove('open'); document.body.classList.remove('lock');
   editIndex = -1; document.activeElement?.blur?.();
 }
-function openSheet(el) { closeSheets(); el.classList.add('open'); backdrop.classList.add('open'); document.body.classList.add('lock'); }
+function openSheet(el) { closeSheets(); setVVH(); el.scrollTop = 0; el.classList.add('open'); backdrop.classList.add('open'); document.body.classList.add('lock'); }
 backdrop.addEventListener('click', closeSheets);
 document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', closeSheets));
 
@@ -459,7 +479,7 @@ fileMulti.addEventListener('change', async () => {
     for (;;) {
       if (idx >= S.count) { if (S.count >= MAX_CELLS) break; S.count++; ensureCells(S.count); }
       const c = cells[idx];
-      if (c.img || c.loading || c.bigText.trim()) idx++; else break;
+      if (c.img || c.loading) idx++; else break;
     }
     if (idx >= S.count) break;
     cells[idx].loading = true; targets.push(cells[idx++]); // 入れ替えに強いよう、番号でなくマス自体を持つ
@@ -482,7 +502,7 @@ fileMulti.addEventListener('change', async () => {
 });
 
 /* ---------- マス編集 ---------- */
-const ec = $('#editCanvas'), zoomRange = $('#zoomRange'), capInput = $('#capInput'), bigInput = $('#bigInput');
+const ec = $('#editCanvas'), zoomRange = $('#zoomRange'), capInput = $('#capInput');
 function openEditor(i) {
   openSheet($('#sheetEdit'));
   editIndex = i; fillEditor();
@@ -490,7 +510,13 @@ function openEditor(i) {
 function fillEditor() {
   const c = cells[editIndex];
   $('#editTitle').textContent = `マス ${editIndex + 1} / ${S.count}`;
-  capInput.value = c.caption; bigInput.value = c.bigText;
+  const lead = leaderOf(editIndex), col = editIndex % S.cols, row = Math.floor(editIndex / S.cols);
+  const canJoin = col < S.cols - 1 && editIndex + 1 < S.count;
+  $('#joinRight').checked = canJoin && !!c.joinRight; $('#joinRight').disabled = !canJoin;
+  $('#rowBleed').checked = isBleedRow(row);
+  $('#capLabel').textContent = lead !== editIndex
+    ? `キャプション（マス${lead + 1}とまとめ中・共通の1つ）` : 'キャプション（改行・絵文字OK）';
+  capInput.value = cells[lead].caption;
   zoomRange.value = c.zoom; $('#zoomVal').textContent = c.zoom.toFixed(2);
   $('#btnPrevCell').disabled = $('#btnSwapPrev').disabled = editIndex === 0;
   $('#btnNextCell').disabled = $('#btnSwapNext').disabled = editIndex >= S.count - 1;
@@ -519,7 +545,7 @@ function renderEditor() {
   } else {
     ctx.fillStyle = '#999'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.font = `600 ${W * 0.05}px -apple-system,"Hiragino Sans",sans-serif`;
-    ctx.fillText(c.loading ? '読み込み中…' : '「写真を選ぶ」から追加', W / 2, H / 2);
+    ctx.fillText(c.loading ? '読み込み中…' : 'タップして写真を追加', W / 2, H / 2);
   }
 }
 // ドラッグ＆ピンチ
@@ -557,9 +583,26 @@ zoomRange.addEventListener('input', () => {
   $('#zoomVal').textContent = (+zoomRange.value).toFixed(2); schedule(true);
 });
 zoomRange.addEventListener('change', () => schedule());
-capInput.addEventListener('input', () => { if (editIndex >= 0) { cells[editIndex].caption = capInput.value; schedule(); } });
-bigInput.addEventListener('input', () => { if (editIndex >= 0) { cells[editIndex].bigText = bigInput.value; schedule(); } });
+capInput.addEventListener('input', () => { if (editIndex >= 0) { cells[leaderOf(editIndex)].caption = capInput.value; schedule(); } });
+$('#joinRight').addEventListener('change', e => {
+  if (editIndex < 0) return;
+  const c = cells[editIndex], next = cells[editIndex + 1];
+  c.joinRight = e.target.checked;
+  // まとめる時、右のマスにだけ文字が入っていたら左（先頭）へ移す
+  if (c.joinRight && next && !cells[leaderOf(editIndex)].caption.trim() && next.caption.trim()) {
+    cells[leaderOf(editIndex)].caption = next.caption; next.caption = '';
+  }
+  fillEditor(); schedule();
+});
+$('#rowBleed').addEventListener('change', e => {
+  if (editIndex < 0) return;
+  const r = Math.floor(editIndex / S.cols);
+  const arr = [...(S.bleedRows || [])]; arr[r] = e.target.checked; S.bleedRows = arr; // DEFを書き換えないようコピー
+  schedule();
+});
 $('#btnPick').addEventListener('click', () => fileOne.click());
+// 写真が無いマスは、編集プレビューのグレーの四角をタップしても写真を選べる（写真がある時はドラッグ操作を優先）
+ec.addEventListener('click', () => { if (editIndex >= 0 && !cells[editIndex].img && !cells[editIndex].loading) fileOne.click(); });
 fileOne.addEventListener('change', async () => {
   const f = fileOne.files[0]; fileOne.value = '';
   if (!f || editIndex < 0) return;
@@ -682,7 +725,7 @@ let saveT;
 function saveState() {
   clearTimeout(saveT);
   saveT = setTimeout(() => {
-    idbSet('state', { v: 1, uid, S, cells: cells.map(c => ({ imgId: c.imgId, zoom: c.zoom, panX: c.panX, panY: c.panY, caption: c.caption, bigText: c.bigText })) })
+    idbSet('state', { v: 2, uid, S, cells: cells.map(c => ({ imgId: c.imgId, zoom: c.zoom, panX: c.panX, panY: c.panY, caption: c.caption, joinRight: !!c.joinRight })) })
       .catch(e => console.warn('save failed', e));
   }, 500);
 }
@@ -691,11 +734,12 @@ async function restore() {
     const st = await idbGet('state');
     if (!st) return;
     const saved = { ...st.S };
-    if (saved.ratio != null && saved.hPerW == null) { saved.hPerW = saved.ratio; } delete saved.ratio; // 旧キー移行
+    if (saved.ratio != null && saved.hPerW == null) { saved.hPerW = saved.ratio; } delete saved.ratio; delete saved.bigColor; // 旧キー移行・廃止項目の削除
+    if ((st.v || 1) < 2) { saved.margin = 0; saved.gap = 0; }   // v2で初期余白を0に変更
     S = { ...DEF, ...saved }; uid = Math.max(uid, st.uid || 0);
     cells = [];
     for (const sc of st.cells) {
-      const c = { ...newCell(), ...sc, img: null };
+      const c = { ...newCell(), ...sc, img: null }; delete c.bigText; // 廃止項目
       if (sc.imgId) {
         const b = await idbGet('img:' + sc.imgId);
         if (b) { try { c.img = await blobToImg(b); } catch (e) { c.imgId = null; } } else c.imgId = null;
@@ -716,7 +760,8 @@ async function restore() {
   ensureCells(S.count); syncSettingsUI(); schedule();
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 })();
-window.addEventListener('resize', () => { if (editIndex >= 0) sizeEditor(); schedule(); });
+window.addEventListener('resize', () => { setVVH(); if (editIndex >= 0) sizeEditor(); schedule(); });
+if (window.visualViewport) visualViewport.addEventListener('resize', setVVH);
 </script>
 </body>
 </html>
