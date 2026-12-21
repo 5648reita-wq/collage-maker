@@ -69,6 +69,7 @@ input[type=color]{width:100%;height:42px;border:1px solid var(--line);border-rad
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
 .stepper{display:flex;align-items:center;gap:10px}
 .stepper output{min-width:3em;text-align:center;font-weight:700;font-size:18px}
+.font-sample{margin-top:8px;padding:12px;border-radius:10px;background:#000;color:#fff;font-size:20px;text-align:center;line-height:1.4}
 .check{display:flex;align-items:center;gap:8px;font-size:15px;margin-top:14px}
 .check input{width:20px;height:20px}
 
@@ -83,6 +84,9 @@ input[type=color]{width:100%;height:42px;border:1px solid var(--line);border-rad
   opacity:0;pointer-events:none;transition:opacity .2s, transform .35s var(--spring);z-index:50;max-width:90vw;text-align:center}
 .toast.show{opacity:1;transform:translate(-50%,0)}
 </style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" id="gfCss" href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@400;700&family=Kosugi+Maru&family=M+PLUS+Rounded+1c:wght@400;700&family=Kiwi+Maru&family=Shippori+Mincho:wght@400;700&family=Zen+Old+Mincho:wght@400;700&family=Kaisei+Decol:wght@400;700&family=Klee+One&family=Yomogi&family=Zen+Kurenaido&family=Yuji+Syuku&family=Hachi+Maru+Pop&family=Yusei+Magic&family=Mochiy+Pop+One&family=Potta+One&family=DotGothic16&family=Dela+Gothic+One&family=RocknRoll+One&family=Rampart+One&family=M+PLUS+1+Code&display=swap">
 </head>
 <body>
 <header><h1>コラージュメーカー</h1><span>自動保存されます</span></header>
@@ -156,11 +160,11 @@ input[type=color]{width:100%;height:42px;border:1px solid var(--line);border-rad
   <div class="grid2">
     <div><label class="f">キャプション位置</label>
       <select data-key="capMode"><option value="overlay">写真の下部に重ねる</option><option value="below">写真の下に置く</option></select></div>
-    <div><label class="f">フォント</label>
-      <select data-key="font">
-        <option value="mono">タイプライター風</option><option value="gothic">ゴシック</option>
-        <option value="maru">丸ゴシック</option><option value="mincho">明朝</option></select></div>
   </div>
+  <label class="f">フォント</label>
+  <select data-key="font" id="fontSelect"></select>
+  <div id="fontSample" class="font-sample">冬のメイク前必須‼️ ABC 123</div>
+  <p class="small-note" id="fontStatus" style="text-align:left"></p>
 
   <label class="f">文字サイズ <span data-show="fontScale"></span></label>
   <input type="range" data-key="fontScale" data-type="float" min="14" max="42" step="1">
@@ -218,12 +222,47 @@ const MAX_CELLS = 24;
 const MAX_CANVAS_AREA = 16_000_000; // iOS Safari の上限(約16.7M px)より少し下
 
 const EMOJI = '"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji"';
-const FONTS = {
-  mono:   `"Courier New",Menlo,"Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP",monospace,${EMOJI}`,
-  gothic: `"Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP","Yu Gothic",sans-serif,${EMOJI}`,
-  maru:   `"Hiragino Maru Gothic ProN","Hiragino Sans","M PLUS Rounded 1c",sans-serif,${EMOJI}`,
-  mincho: `"Hiragino Mincho ProN","Yu Mincho","Noto Serif JP",serif,${EMOJI}`,
-};
+// web: Google Fonts のファミリー名（書き出し前に読み込み完了を確認する）。null は端末内蔵フォント
+const FONT_LIST = [
+  ['標準（iPhone内蔵）', [
+    ['gothic', 'ゴシック（ヒラギノ角ゴ）', null, '"Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP","Yu Gothic",sans-serif'],
+    ['maru',   '丸ゴシック（ヒラギノ丸ゴ）', null, '"Hiragino Maru Gothic ProN","Hiragino Sans",sans-serif'],
+    ['mincho', '明朝（ヒラギノ明朝）', null, '"Hiragino Mincho ProN","Yu Mincho","Noto Serif JP",serif'],
+    ['mono',   'タイプライター風（英数字が等幅）', null, '"Courier New",Menlo,"Hiragino Sans","Hiragino Kaku Gothic ProN",monospace'],
+  ]],
+  ['丸ゴシック', [
+    ['zenmaru', 'Zen丸ゴシック', 'Zen Maru Gothic'],
+    ['kosugimaru', '小杉丸ゴシック', 'Kosugi Maru'],
+    ['mplusround', 'M PLUS Rounded（やわらか）', 'M PLUS Rounded 1c'],
+    ['kiwimaru', 'キウイ丸（ほっこり）', 'Kiwi Maru'],
+  ]],
+  ['明朝', [
+    ['shippori', 'しっぽり明朝', 'Shippori Mincho'],
+    ['zenold', 'Zenオールド明朝', 'Zen Old Mincho'],
+    ['kaisei', '解星デコール（装飾的）', 'Kaisei Decol'],
+  ]],
+  ['手書き風', [
+    ['klee', 'クレー（ペン字）', 'Klee One'],
+    ['yomogi', 'よもぎ（鉛筆）', 'Yomogi'],
+    ['kurenaido', 'Zen紅道（ゆる筆）', 'Zen Kurenaido'],
+    ['yuji', '佑字 肅（毛筆）', 'Yuji Syuku'],
+    ['hachimaru', 'はちまるポップ（丸文字）', 'Hachi Maru Pop'],
+    ['yusei', 'ユセイマジック（マーカー）', 'Yusei Magic'],
+  ]],
+  ['ポップ・個性派', [
+    ['mochiy', 'モチイポップ', 'Mochiy Pop One'],
+    ['potta', 'ポッタ（太め・かわいい）', 'Potta One'],
+    ['rocknroll', 'ロックンロール', 'RocknRoll One'],
+    ['dela', 'デラゴシック（極太）', 'Dela Gothic One'],
+    ['rampart', 'ランパート（立体）', 'Rampart One'],
+    ['dot', 'ドットゴシック16（ドット絵）', 'DotGothic16'],
+    ['mplus1code', 'M PLUS 1 Code（等幅）', 'M PLUS 1 Code'],
+  ]],
+];
+const FONTS = {};       // id → {label, web, css}
+for (const [, list] of FONT_LIST) for (const [id, label, web, css] of list)
+  FONTS[id] = { label, web, css: web ? `"${web}","Hiragino Sans",sans-serif` : css };
+const fontCss = id => `${(FONTS[id] || FONTS.gothic).css},${EMOJI}`;
 // hPerW = 写真の縦÷横（1=正方形, 1.25=横4:縦5, 0.75=横4:縦3）
 const DEF = { count: 8, cols: 2, hPerW: 1, capMode: 'overlay', font: 'gothic', fontScale: 22, bold: false,
   margin: 0, gap: 0, /* 初期状態は写真をすき間なく並べる */ bleedRows: [], bg: '#ffffff', capBg: '#000000', capFg: '#ffffff', outW: 1080 };
@@ -263,7 +302,47 @@ function wrapText(ctx, text, maxW) {
   while (out.length && out[out.length - 1] === '') out.pop();
   return out;
 }
-const fontStr = (px, bold = S.bold) => `${bold ? 700 : 400} ${px}px ${FONTS[S.font] || FONTS.gothic}`;
+const fontStr = (px, bold = S.bold) => `${bold ? 700 : 400} ${px}px ${fontCss(S.font)}`;
+
+/* ---------- Webフォントの読み込み確認 ----------
+   日本語Webフォントは文字ごとに分割配信されるため、「実際に描く文字」を渡して読み込ませる。
+   読み込み前に描くと代替フォントで描かれてしまうので、プレビューは読み込み完了後に描き直し、
+   書き出しは完了を待ってから描く。 */
+const captionText = () => cells.slice(0, S.count).map(c => c.caption).join('') || 'あ';
+const webFontSpec = () => { const f = FONTS[S.font]; return f && f.web ? `${S.bold ? 700 : 400} 40px "${f.web}"` : null; };
+let fontOkKey = '', fontLoadingKey = '';
+// Google FontsのCSS（@font-face定義）が読み込まれるのを待つ。失敗・オフラインでも止まらないよう時間制限つき
+const gfCssReady = new Promise(res => {
+  const l = document.getElementById('gfCss'); if (!l) return res(false);
+  try { if (l.sheet) return res(true); } catch (e) {}
+  l.addEventListener('load', () => res(true)); l.addEventListener('error', () => res(false));
+  setTimeout(() => res(false), 8000);
+});
+// load()は該当する@font-faceが無いと空配列で「成功」するので、実際に読み込めた面が1つ以上あるかで判定する
+async function loadWebFont(spec, text) { await gfCssReady; const faces = await document.fonts.load(spec, text); return faces.length > 0; }
+function ensurePreviewFont() {
+  const spec = webFontSpec(); if (!spec || !document.fonts) return;
+  const text = captionText(), key = spec + '|' + text;
+  if (key === fontOkKey || key === fontLoadingKey) return;
+  fontLoadingKey = key; setFontStatus('フォント読み込み中…');
+  loadWebFont(spec, text).then(ok => {
+    if (fontLoadingKey !== key) return;
+    fontLoadingKey = '';
+    if (!ok) { setFontStatus('フォントを読み込めませんでした（通信状況をご確認ください）'); return; }
+    fontOkKey = key; setFontStatus(''); schedule();
+  }).catch(() => { if (fontLoadingKey === key) { fontLoadingKey = ''; setFontStatus('フォントを読み込めませんでした（通信状況をご確認ください）'); } });
+}
+async function waitExportFont(timeoutMs = 10000) {
+  const spec = webFontSpec(); if (!spec) return true;
+  if (!document.fonts) return false;
+  const text = captionText();
+  try {
+    const ok = await Promise.race([loadWebFont(spec, text), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), timeoutMs))]);
+    return ok && document.fonts.check(spec, text);
+  } catch (e) { return false; }
+}
+function setFontStatus(msg) { const el = $('#fontStatus'); if (el) el.textContent = msg; }
+
 
 /* ---------- レイアウト計算 ---------- */
 /* 行ごとの「すき間なし」：その行は左右の余白・マス間のすき間が0。すき間なしの行どうしは縦のすき間も0
@@ -345,7 +424,7 @@ function drawCaption(ctx, it, L) {
 function drawPlaceholder(ctx, it, i, loading) {
   ctx.fillStyle = loading ? '#e4e4ea' : '#f3f3f6'; ctx.fillRect(it.x, it.y, it.w, it.h); // スケルトン
   if (!loading) {   // 空きマスの境目（プレビューのみ。書き出しには出ない）
-    ctx.save(); ctx.setLineDash([it.w * 0.03, it.w * 0.02]); ctx.strokeStyle = '#c9c9d2';
+    ctx.save(); ctx.strokeStyle = '#c9c9d2';   // 実線
     ctx.lineWidth = Math.max(2, it.w * 0.006); ctx.strokeRect(it.x + 4, it.y + 4, it.w - 8, it.h - 8); ctx.restore();
   }
   ctx.fillStyle = '#9a9aa6'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -377,7 +456,7 @@ let lastLayout = null, previewScale = 1, raf = 0, needPreview = true;
 const PREVIEW_MAX_PX = 900; // プレビューの最大横幅(実ピクセル)。iPhoneの表示幅×2倍程度で十分
 // editorOnly=true：ドラッグ・ピンチ中は編集キャンバスだけ更新し、指を離したら全体を描き直す
 function schedule(editorOnly = false) {
-  if (!editorOnly) needPreview = true;
+  if (!editorOnly) { needPreview = true; ensurePreviewFont(); }
   if (!raf) raf = requestAnimationFrame(() => {
     raf = 0;
     if (needPreview) {
@@ -623,6 +702,15 @@ $('#btnSwapNext').addEventListener('click', () => swap(1));
 $('#btnEditDone').addEventListener('click', closeSheets);
 
 /* ---------- レイアウト設定 ---------- */
+// フォント選択肢を生成
+(() => {
+  const sel = $('#fontSelect');
+  sel.innerHTML = FONT_LIST.map(([g, list]) => `<optgroup label="${g}">` +
+    list.map(([id, label]) => `<option value="${id}">${label}</option>`).join('') + '</optgroup>').join('');
+  const upd = () => { const sm = $('#fontSample'); sm.style.fontFamily = fontCss(sel.value || S.font); sm.style.fontWeight = $('[data-key=bold]').checked ? 700 : 400; };
+  sel.addEventListener('change', upd); document.addEventListener('change', e => { if (e.target.dataset && e.target.dataset.key === 'bold') upd(); });
+  window._updFontSample = upd;
+})();
 $('#btnSettings').addEventListener('click', () => { syncSettingsUI(); openSheet($('#sheetSettings')); });
 function syncSettingsUI() {
   document.querySelectorAll('#sheetSettings [data-key]').forEach(el => {
@@ -635,6 +723,7 @@ function syncSettingsUI() {
   });
   document.querySelectorAll('[data-show]').forEach(el => el.textContent = S[el.dataset.show]);
   $('#countOut').textContent = S.count;
+  if (window._updFontSample) window._updFontSample();
 }
 document.querySelectorAll('#sheetSettings [data-key]').forEach(el => {
   el.addEventListener(el.type === 'range' ? 'input' : 'change', () => {
@@ -669,7 +758,9 @@ const pad2 = n => String(n).padStart(2, '0');
 function fileName() { const d = new Date(); return `collage-${d.getFullYear()}${pad2(d.getMonth() + 1)}${pad2(d.getDate())}-${pad2(d.getHours())}${pad2(d.getMinutes())}.png`; }
 $('#btnExport').addEventListener('click', async () => {
   if (cells.slice(0, S.count).some(c => c.loading)) { toast('写真の読み込み中です。少しお待ちください'); return; }
-  if (document.fonts && document.fonts.ready) await document.fonts.ready;
+  let fontOk = true;
+  if (webFontSpec()) { toast('フォントを読み込んでいます…', 10000); fontOk = await waitExportFont(); toast(fontOk ? '書き出しています…' : 'フォントを読み込めず、代替フォントで書き出します', 2500); }
+  else if (document.fonts && document.fonts.ready) await document.fonts.ready;
   const cv = document.createElement('canvas');
   const L = computeLayout(cv.getContext('2d'), S.outW);
   if (L.W * L.H > MAX_CANVAS_AREA) { toast('画像が大きすぎます。マス数か書き出し幅を減らしてください', 3200); return; }
@@ -681,7 +772,8 @@ $('#btnExport').addEventListener('click', async () => {
   exportURL = URL.createObjectURL(blob);
   exportFile = new File([blob], fileName(), { type: 'image/png' });
   $('#exportImg').src = exportURL;
-  $('#exportInfo').textContent = `${L.W} × ${L.H}px ／ ${(blob.size / 1024 / 1024).toFixed(1)}MB`;
+  $('#exportInfo').textContent = `${L.W} × ${L.H}px ／ ${(blob.size / 1024 / 1024).toFixed(1)}MB`
+    + (fontOk ? '' : ' ／ ※指定フォントを読み込めず代替フォントで描画');
   let canShare = false;
   try { canShare = !!(navigator.canShare && navigator.canShare({ files: [exportFile] })); } catch (e) {}
   const embedded = window.self !== window.top;   // 埋め込み表示ではダウンロード不可→長押し保存を案内
@@ -735,7 +827,8 @@ async function restore() {
     if (!st) return;
     const saved = { ...st.S };
     if (saved.ratio != null && saved.hPerW == null) { saved.hPerW = saved.ratio; } delete saved.ratio; delete saved.bigColor; // 旧キー移行・廃止項目の削除
-    if ((st.v || 1) < 2) { saved.margin = 0; saved.gap = 0; }   // v2で初期余白を0に変更
+    if ((st.v || 1) < 2) { saved.margin = 0; saved.gap = 0; }
+    if (!FONTS[saved.font]) saved.font = 'gothic';   // v2で初期余白を0に変更
     S = { ...DEF, ...saved }; uid = Math.max(uid, st.uid || 0);
     cells = [];
     for (const sc of st.cells) {
