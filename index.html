@@ -1,0 +1,722 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#f2f2f5">
+<title>コラージュメーカー</title>
+<meta name="claude:search" content="スマホで写真コラージュ画像を作るツール。写真を2列などのグリッドに並べ、各マスの下部に黒背景・白文字のキャプションを入れてPNGで書き出せる。写真の位置と拡大はドラッグとピンチで調整できる。ベストバイ紹介やおすすめまとめ画像の作成向け。">
+<style>
+:root{
+  --bg:#ececf1; --panel:#fff; --ink:#1b1b1f; --sub:#6b6b75; --line:#dcdce3;
+  --accent:#111; --press:cubic-bezier(.3,.7,.4,1);
+  --spring:cubic-bezier(.22,1.18,.36,1);
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--ink);
+  font-family:-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif}
+body.lock{overflow:hidden}
+header{padding:calc(env(safe-area-inset-top) + 12px) 16px 8px;display:flex;align-items:baseline;gap:10px}
+header h1{font-size:18px;margin:0}
+header span{font-size:12px;color:var(--sub)}
+main{padding:4px 12px calc(96px + env(safe-area-inset-bottom));display:flex;flex-direction:column;align-items:center}
+#preview{width:100%;max-width:520px;height:auto;display:block;border-radius:6px;
+  box-shadow:0 2px 14px rgba(0,0,0,.12);background:#fff;cursor:pointer}
+.hint{font-size:12px;color:var(--sub);margin:10px 0 0}
+
+/* ボタンプレス：押した瞬間に少し沈む */
+.btn{appearance:none;border:1px solid var(--line);background:var(--panel);color:var(--ink);
+  font:600 15px/1 inherit;padding:13px 14px;border-radius:12px;touch-action:manipulation;
+  transition:transform .14s var(--press),background .14s;cursor:pointer;white-space:nowrap}
+.btn:active{transform:scale(.95) translateY(1px);background:#f1f1f4}
+.btn.primary{background:var(--accent);color:#fff;border-color:var(--accent)}
+.btn.primary:active{background:#333}
+.btn.danger{color:#c2271d}
+.btn.small{font-size:13px;padding:10px 10px;border-radius:10px}
+.btn:disabled{opacity:.4}
+
+.bar{position:fixed;left:0;right:0;bottom:0;display:flex;gap:8px;justify-content:center;
+  padding:10px 12px calc(10px + env(safe-area-inset-bottom));
+  background:rgba(242,242,245,.86);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+  border-top:1px solid var(--line);z-index:10}
+.bar .btn{flex:1;max-width:170px}
+
+/* ボトムシート：スプリング（少しオーバーシュート）で下から出る */
+.backdrop{position:fixed;inset:0;background:rgba(0,0,0,.35);opacity:0;pointer-events:none;
+  transition:opacity .25s ease;z-index:20}
+.backdrop.open{opacity:1;pointer-events:auto}
+.sheet{position:fixed;left:0;right:0;bottom:0;margin:0 auto;max-width:560px;max-height:90vh;overflow:auto;
+  background:var(--panel);border-radius:18px 18px 0 0;z-index:30;
+  padding:8px 16px calc(18px + env(safe-area-inset-bottom));
+  transform:translateY(110%);transition:transform .45s var(--spring);
+  box-shadow:0 -6px 30px rgba(0,0,0,.18);overscroll-behavior:contain}
+.sheet.open{transform:translateY(0)}
+.grab{width:40px;height:5px;border-radius:3px;background:#d4d4db;margin:2px auto 10px}
+.sheet-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
+.sheet-head h2{font-size:16px;margin:0}
+.row{display:flex;gap:8px;margin:10px 0;flex-wrap:wrap}
+.row .btn{flex:1}
+label.f{display:block;font-size:13px;color:var(--sub);margin:14px 0 6px}
+textarea,input[type=text],select{width:100%;font-size:16px; /* 16px未満だとiOSが勝手にズームする */
+  border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:#fafafc;color:var(--ink);font-family:inherit}
+textarea{min-height:84px;resize:vertical;line-height:1.45}
+input[type=range]{width:100%}
+input[type=color]{width:100%;height:42px;border:1px solid var(--line);border-radius:10px;background:#fafafc;padding:4px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
+.stepper{display:flex;align-items:center;gap:10px}
+.stepper output{min-width:3em;text-align:center;font-weight:700;font-size:18px}
+.check{display:flex;align-items:center;gap:8px;font-size:15px;margin-top:14px}
+.check input{width:20px;height:20px}
+
+.edit-wrap{display:flex;justify-content:center}
+#editCanvas{touch-action:none;border-radius:8px;background:#eee;display:block}
+.small-note{font-size:12px;color:var(--sub);margin:6px 0 0;text-align:center}
+
+#exportImg{width:100%;max-height:52vh;object-fit:contain;background:#f4f4f6;border-radius:8px;display:block}
+
+.toast{position:fixed;left:50%;top:calc(env(safe-area-inset-top) + 14px);transform:translate(-50%,-30px);
+  background:rgba(20,20,24,.92);color:#fff;font-size:14px;padding:10px 16px;border-radius:999px;
+  opacity:0;pointer-events:none;transition:opacity .2s, transform .35s var(--spring);z-index:50;max-width:90vw;text-align:center}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+</style>
+</head>
+<body>
+<header><h1>コラージュメーカー</h1><span>自動保存されます</span></header>
+
+<main>
+  <canvas id="preview" aria-label="コラージュのプレビュー"></canvas>
+  <p class="hint">マスをタップすると、写真・切り抜き・キャプションを編集できます</p>
+</main>
+
+<nav class="bar">
+  <button class="btn" id="btnAdd">📷 写真追加</button>
+  <button class="btn" id="btnSettings">⚙️ レイアウト</button>
+  <button class="btn primary" id="btnExport">書き出し</button>
+</nav>
+
+<input type="file" id="fileMulti" accept="image/*" multiple hidden>
+<input type="file" id="fileOne" accept="image/*" hidden>
+
+<div class="backdrop" id="backdrop"></div>
+
+<!-- マス編集 -->
+<section class="sheet" id="sheetEdit" aria-label="マスの編集">
+  <div class="grab"></div>
+  <div class="sheet-head">
+    <button class="btn small" id="btnPrevCell">‹ 前</button>
+    <h2 id="editTitle">マス 1</h2>
+    <button class="btn small" id="btnNextCell">次 ›</button>
+  </div>
+  <div class="edit-wrap"><canvas id="editCanvas"></canvas></div>
+  <p class="small-note">ドラッグで位置、2本指ピンチで拡大</p>
+  <label class="f">拡大 <span id="zoomVal">1.00</span>×</label>
+  <input type="range" id="zoomRange" min="1" max="6" step="0.01" value="1">
+  <div class="row">
+    <button class="btn small" id="btnPick">写真を選ぶ</button>
+    <button class="btn small" id="btnReset">位置リセット</button>
+    <button class="btn small danger" id="btnRemove">写真を外す</button>
+  </div>
+  <label class="f">キャプション（改行・絵文字OK）</label>
+  <textarea id="capInput" placeholder="例）CANMAKE クリアヴェールセッティングパウダー&#10;これもバズってて購入🛒"></textarea>
+  <label class="f">写真なしの時に出す大きな文字（任意）</label>
+  <textarea id="bigInput" style="min-height:60px" placeholder="例）正反対な君と僕&#10;氷の城壁"></textarea>
+  <div class="row">
+    <button class="btn small" id="btnSwapPrev">← 前と入れ替え</button>
+    <button class="btn small" id="btnSwapNext">次と入れ替え →</button>
+  </div>
+  <div class="row"><button class="btn primary" id="btnEditDone">完了</button></div>
+</section>
+
+<!-- レイアウト設定 -->
+<section class="sheet" id="sheetSettings" aria-label="レイアウト設定">
+  <div class="grab"></div>
+  <div class="sheet-head"><h2>レイアウト</h2><button class="btn small" data-close>閉じる</button></div>
+
+  <label class="f">マス数</label>
+  <div class="stepper">
+    <button class="btn small" id="countMinus">−</button>
+    <output id="countOut">8</output>
+    <button class="btn small" id="countPlus">＋</button>
+  </div>
+
+  <div class="grid2">
+    <div><label class="f">列数</label>
+      <select data-key="cols" data-type="int"><option value="1">1列</option><option value="2">2列</option><option value="3">3列</option></select></div>
+    <div><label class="f">写真の比率（横:縦）</label>
+      <!-- value は hPerW = 縦÷横。例）横4:縦5 → 5/4 = 1.25 -->
+      <select data-key="hPerW" data-type="float">
+        <option value="1">1:1 正方形</option><option value="1.25">4:5</option><option value="1.3333333">3:4</option>
+        <option value="0.75">4:3</option><option value="0.5625">16:9</option></select></div>
+  </div>
+
+  <div class="grid2">
+    <div><label class="f">キャプション位置</label>
+      <select data-key="capMode"><option value="overlay">写真の下部に重ねる</option><option value="below">写真の下に置く</option></select></div>
+    <div><label class="f">フォント</label>
+      <select data-key="font">
+        <option value="mono">タイプライター風</option><option value="gothic">ゴシック</option>
+        <option value="maru">丸ゴシック</option><option value="mincho">明朝</option></select></div>
+  </div>
+
+  <label class="f">文字サイズ <span data-show="fontScale"></span></label>
+  <input type="range" data-key="fontScale" data-type="float" min="14" max="42" step="1">
+  <label class="check"><input type="checkbox" data-key="bold" data-type="bool"> 太字</label>
+
+  <div class="grid2">
+    <div><label class="f">外側の余白 <span data-show="margin"></span></label>
+      <input type="range" data-key="margin" data-type="float" min="0" max="90" step="1"></div>
+    <div><label class="f">マス間の余白 <span data-show="gap"></span></label>
+      <input type="range" data-key="gap" data-type="float" min="0" max="70" step="1"></div>
+  </div>
+
+  <div class="grid2">
+    <div><label class="f">背景色</label><input type="color" data-key="bg"></div>
+    <div><label class="f">大きな文字の色</label><input type="color" data-key="bigColor"></div>
+    <div><label class="f">キャプション背景</label><input type="color" data-key="capBg"></div>
+    <div><label class="f">キャプション文字</label><input type="color" data-key="capFg"></div>
+  </div>
+
+  <label class="f">書き出しの横幅</label>
+  <select data-key="outW" data-type="int">
+    <option value="1080">1080px（標準・SNS向け）</option><option value="1440">1440px（高精細）</option></select>
+
+  <div class="row" style="margin-top:20px">
+    <button class="btn small danger" id="btnClearAll">すべてクリア</button>
+    <button class="btn small" id="btnResetLayout">レイアウトを初期値に</button>
+  </div>
+</section>
+
+<!-- 書き出し -->
+<section class="sheet" id="sheetExport" aria-label="書き出し">
+  <div class="grab"></div>
+  <div class="sheet-head"><h2>書き出し完了</h2><button class="btn small" data-close>閉じる</button></div>
+  <img id="exportImg" alt="完成画像">
+  <p class="small-note" id="exportInfo"></p>
+  <div class="row">
+    <button class="btn primary" id="btnShare">共有 / 写真に保存</button>
+    <button class="btn" id="btnDownload">ダウンロード</button>
+  </div>
+  <p class="small-note">画像を長押しして「"写真"に保存」でも保存できます</p>
+</section>
+
+<div class="toast" id="toast"></div>
+
+<script>
+'use strict';
+const $ = s => document.querySelector(s);
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const MAX_CELLS = 24;
+const MAX_CANVAS_AREA = 16_000_000; // iOS Safari の上限(約16.7M px)より少し下
+
+const EMOJI = '"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji"';
+const FONTS = {
+  mono:   `"Courier New",Menlo,"Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP",monospace,${EMOJI}`,
+  gothic: `"Hiragino Sans","Hiragino Kaku Gothic ProN","Noto Sans JP","Yu Gothic",sans-serif,${EMOJI}`,
+  maru:   `"Hiragino Maru Gothic ProN","Hiragino Sans","M PLUS Rounded 1c",sans-serif,${EMOJI}`,
+  mincho: `"Hiragino Mincho ProN","Yu Mincho","Noto Serif JP",serif,${EMOJI}`,
+};
+// hPerW = 写真の縦÷横（1=正方形, 1.25=横4:縦5, 0.75=横4:縦3）
+const DEF = { count: 8, cols: 2, hPerW: 1, capMode: 'overlay', font: 'gothic', fontScale: 22, bold: false,
+  margin: 10, gap: 10, bg: '#ffffff', capBg: '#000000', capFg: '#ffffff', bigColor: '#3a8fd8', outW: 1080 };
+let S = { ...DEF };
+let cells = [];
+let uid = Date.now();
+const newCell = () => ({ imgId: null, img: null, loading: false, zoom: 1, panX: 0, panY: 0, caption: '', bigText: '' });
+const ensureCells = n => { while (cells.length < n) cells.push(newCell()); };
+
+/* ---------- 文字の折り返し（書記素単位＝絵文字を割らない＋簡易禁則） ---------- */
+const segmenter = (typeof Intl !== 'undefined' && Intl.Segmenter) ? new Intl.Segmenter('ja', { granularity: 'grapheme' }) : null;
+const graphemes = s => segmenter ? Array.from(segmenter.segment(s), x => x.segment) : Array.from(s);
+const NO_START = new Set([...'、。，．,.!?！？)）」』】〕〉》ー〜～ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮ・：；:;♪♩…']);
+const NO_END = new Set([...'(（「『【〔〈《']);
+const isLatin = g => /^[A-Za-z0-9'’\-]$/.test(g);
+
+function wrapText(ctx, text, maxW) {
+  const out = [];
+  for (const para of text.split('\n')) {
+    let line = [];
+    for (const g of graphemes(para)) {
+      line.push(g);
+      if (line.length === 1 || ctx.measureText(line.join('')).width <= maxW) continue;
+      if (NO_START.has(g)) continue;              // 行頭禁則：はみ出してもぶら下げる
+      line.pop();
+      let carry = [g];
+      if (isLatin(g) && isLatin(line[line.length - 1] || '')) { // 英単語は空白で折る
+        const sp = line.lastIndexOf(' ');
+        if (sp > 0) { carry = line.splice(sp + 1).concat(carry); line.pop(); }
+      }
+      while (line.length > 1 && NO_END.has(line[line.length - 1])) carry.unshift(line.pop()); // 行末禁則
+      out.push(line.join('').replace(/\s+$/, ''));
+      line = carry[0] === ' ' ? carry.slice(1) : carry;
+    }
+    out.push(line.join(''));
+  }
+  while (out.length && out[out.length - 1] === '') out.pop();
+  return out;
+}
+const fontStr = (px, bold = S.bold) => `${bold ? 700 : 400} ${px}px ${FONTS[S.font] || FONTS.gothic}`;
+
+/* ---------- レイアウト計算 ---------- */
+function computeLayout(ctx, W) {
+  const k = W / 1080, M = S.margin * k, G = S.gap * k, cols = S.cols;
+  const cw = (W - 2 * M - (cols - 1) * G) / cols, ph = cw * S.hPerW;
+  const fs = S.fontScale * W / 1000, lh = fs * 1.4, padX = fs * 0.7, padY = fs * 0.5, capGap = fs * 0.5;
+  const overlay = S.capMode === 'overlay';
+  const maxTW = (overlay ? cw * 0.88 : cw) - 2 * padX;
+  ctx.font = fontStr(fs);
+  const items = [];
+  for (let i = 0; i < S.count; i++) {
+    const cap = cells[i].caption.replace(/\s+$/, '');
+    const lines = cap ? wrapText(ctx, cap, maxTW) : [];
+    let tw = 0; for (const l of lines) tw = Math.max(tw, ctx.measureText(l).width);
+    items.push({ lines, bw: lines.length ? Math.min(tw + 2 * padX, overlay ? cw * 0.93 : cw) : 0,
+                 bh: lines.length ? lines.length * lh + 2 * padY : 0 });
+  }
+  const rows = Math.ceil(S.count / cols);
+  let y = M;
+  for (let r = 0; r < rows; r++) {
+    let extra = 0;
+    if (!overlay) for (let c = 0; c < cols; c++) { const it = items[r * cols + c]; if (it && it.bh) extra = Math.max(extra, it.bh + capGap); }
+    for (let c = 0; c < cols; c++) {
+      const i = r * cols + c; if (i >= S.count) break;
+      Object.assign(items[i], { x: M + c * (cw + G), y, w: cw, h: ph, rowExtra: extra });
+    }
+    y += ph + extra + G;
+  }
+  return { W, H: Math.round(y - G + M), items, fs, lh, padY, capGap, overlay };
+}
+
+/* ---------- 描画 ---------- */
+function coverGeom(c, iw, ih, w, h) {
+  const s = Math.max(w / iw, h / ih) * c.zoom, dw = iw * s, dh = ih * s;
+  const mx = (dw - w) / 2 / w, my = (dh - h) / 2 / h;   // 余白が出ない範囲にクランプ
+  c.panX = clamp(c.panX, -mx, mx); c.panY = clamp(c.panY, -my, my);
+  return { dw, dh };
+}
+function drawCover(ctx, img, x, y, w, h, c) {
+  const iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
+  const { dw, dh } = coverGeom(c, iw, ih, w, h);
+  ctx.save(); ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip();
+  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(img, x + (w - dw) / 2 + c.panX * w, y + (h - dh) / 2 + c.panY * h, dw, dh);
+  ctx.restore();
+}
+function drawCaption(ctx, it, L) {
+  const bx = it.x + (it.w - it.bw) / 2;
+  const by = L.overlay ? it.y + it.h - it.w * 0.05 - it.bh : it.y + it.h + L.capGap;
+  ctx.fillStyle = S.capBg; ctx.fillRect(bx, by, it.bw, it.bh);
+  ctx.fillStyle = S.capFg; ctx.font = fontStr(L.fs);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  it.lines.forEach((l, j) => ctx.fillText(l, it.x + it.w / 2, by + L.padY + L.lh * (j + 0.5)));
+}
+function drawBig(ctx, text, it) {
+  const fs = it.w * 0.1, lh = fs * 1.3, pad = fs * 0.6;
+  ctx.font = fontStr(fs, true);
+  const lines = wrapText(ctx, text.replace(/\s+$/, ''), it.w * 0.84 - 2 * pad);
+  let tw = 0; for (const l of lines) tw = Math.max(tw, ctx.measureText(l).width);
+  const bw = Math.min(tw + 2 * pad, it.w * 0.94), bh = lines.length * lh + 2 * pad;
+  const bx = it.x + (it.w - bw) / 2, by = it.y + (it.h - bh) / 2 - it.h * 0.08;
+  ctx.strokeStyle = S.bigColor; ctx.globalAlpha = 0.35; ctx.lineWidth = Math.max(2, it.w * 0.008);
+  ctx.strokeRect(bx, by, bw, bh); ctx.globalAlpha = 1;
+  ctx.fillStyle = S.bigColor; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  lines.forEach((l, j) => ctx.fillText(l, it.x + it.w / 2, by + pad + lh * (j + 0.5)));
+}
+function drawPlaceholder(ctx, it, i, loading) {
+  ctx.fillStyle = loading ? '#e4e4ea' : '#f3f3f6'; ctx.fillRect(it.x, it.y, it.w, it.h); // スケルトン
+  if (!loading) {
+    ctx.save(); ctx.setLineDash([it.w * 0.03, it.w * 0.02]); ctx.strokeStyle = '#c9c9d2';
+    ctx.lineWidth = Math.max(2, it.w * 0.006); ctx.strokeRect(it.x + 4, it.y + 4, it.w - 8, it.h - 8); ctx.restore();
+  }
+  ctx.fillStyle = '#9a9aa6'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.font = `600 ${it.w * 0.07}px -apple-system,"Hiragino Sans",sans-serif`;
+  ctx.fillText(loading ? '読み込み中…' : `＋ ${i + 1}`, it.x + it.w / 2, it.y + it.h / 2);
+}
+function render(canvas, forExport, scale = 1) {
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  const L = computeLayout(ctx, S.outW);              // 座標は常に出力幅基準
+  const cw = Math.round(L.W * scale), ch = Math.round(L.H * scale);
+  if (canvas.width !== cw) canvas.width = cw;        // サイズ変更でctx状態はリセットされる
+  if (canvas.height !== ch) canvas.height = ch;
+  ctx.setTransform(scale, 0, 0, scale, 0, 0);        // プレビューは縮小して描くだけ
+  ctx.fillStyle = S.bg; ctx.fillRect(0, 0, L.W, L.H);
+  L.items.forEach((it, i) => {
+    const c = cells[i];
+    if (c.img) drawCover(ctx, c.img, it.x, it.y, it.w, it.h, c);
+    else if (c.bigText.trim()) drawBig(ctx, c.bigText, it);
+    else if (!forExport) drawPlaceholder(ctx, it, i, c.loading);
+    if (it.lines.length) drawCaption(ctx, it, L);
+  });
+  return L;
+}
+
+/* ---------- プレビュー ---------- */
+const preview = $('#preview');
+let lastLayout = null, previewScale = 1, raf = 0, needPreview = true;
+const PREVIEW_MAX_PX = 900; // プレビューの最大横幅(実ピクセル)。iPhoneの表示幅×2倍程度で十分
+// editorOnly=true：ドラッグ・ピンチ中は編集キャンバスだけ更新し、指を離したら全体を描き直す
+function schedule(editorOnly = false) {
+  if (!editorOnly) needPreview = true;
+  if (!raf) raf = requestAnimationFrame(() => {
+    raf = 0;
+    if (needPreview) {
+      needPreview = false;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const want = Math.min(PREVIEW_MAX_PX, Math.ceil((preview.clientWidth || 400) * dpr));
+      previewScale = Math.min(1, want / S.outW);
+      lastLayout = render(preview, false, previewScale);
+    }
+    if (editIndex >= 0) renderEditor();
+  });
+  saveState();
+}
+preview.addEventListener('click', e => {
+  if (!lastLayout) return;
+  const r = preview.getBoundingClientRect(), s = preview.width / r.width / previewScale;
+  const x = (e.clientX - r.left) * s, y = (e.clientY - r.top) * s;
+  const i = lastLayout.items.findIndex(it => x >= it.x && x <= it.x + it.w && y >= it.y && y <= it.y + it.h + it.rowExtra);
+  if (i >= 0) openEditor(i);
+});
+
+/* ---------- シート ---------- */
+const backdrop = $('#backdrop');
+let editIndex = -1, exportURL = null, exportFile = null;
+function closeSheets() {
+  document.querySelectorAll('.sheet.open').forEach(s => s.classList.remove('open'));
+  backdrop.classList.remove('open'); document.body.classList.remove('lock');
+  editIndex = -1; document.activeElement?.blur?.();
+}
+function openSheet(el) { closeSheets(); el.classList.add('open'); backdrop.classList.add('open'); document.body.classList.add('lock'); }
+backdrop.addEventListener('click', closeSheets);
+document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', closeSheets));
+
+/* ---------- トースト ---------- */
+let toastT;
+function toast(msg, ms = 2000) {
+  const t = $('#toast'); t.textContent = msg; t.classList.add('show');
+  clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), ms);
+}
+
+/* ---------- 画像の読み込み（縮小してメモリ節約） ---------- */
+function loadImg(src) { return new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = rej; im.src = src; }); }
+async function blobToImg(blob) { const u = URL.createObjectURL(blob); const im = await loadImg(u); im._url = u; return im; }
+function releaseImg(im) { if (im && im._url) URL.revokeObjectURL(im._url); }
+async function importImage(file, maxSide = 2000) {
+  const url = URL.createObjectURL(file);
+  try {
+    const im = await loadImg(url);
+    const s = Math.min(1, maxSide / Math.max(im.naturalWidth, im.naturalHeight));
+    const cv = document.createElement('canvas');
+    cv.width = Math.round(im.naturalWidth * s); cv.height = Math.round(im.naturalHeight * s);
+    const cx = cv.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, cv.width, cv.height);
+    cx.drawImage(im, 0, 0, cv.width, cv.height);   // iOSはEXIFの向きを反映して描画される
+    const blob = await new Promise(r => cv.toBlob(r, 'image/jpeg', 0.9));
+    cv.width = cv.height = 0;
+    if (!blob) throw new Error('toBlob failed');
+    return { blob, img: await blobToImg(blob) };
+  } finally { URL.revokeObjectURL(url); }
+}
+/* 競合ガード
+   epoch   : 全体の世代。クリア・復元のたびに+1。読み込み完了時に世代が変わっていたら破棄
+   c.token : マスごとの世代。同じマスに後から別の読み込み／写真を外す操作が来たら古い方を破棄 */
+let epoch = 0, ready = false;
+const isLive = (c, myEpoch, token) => epoch === myEpoch && c.token === token && cells.indexOf(c) !== -1;
+async function setCellImage(c, file, myEpoch = epoch) {
+  const token = c.token = (c.token || 0) + 1;
+  c.loading = true; schedule();
+  try {
+    const { blob, img } = await importImage(file);
+    if (!isLive(c, myEpoch, token)) { releaseImg(img); return false; }   // 古い結果は書き戻さない
+    if (c.imgId) idbDel('img:' + c.imgId);
+    releaseImg(c.img);
+    c.imgId = String(++uid); c.img = img; c.zoom = 1; c.panX = 0; c.panY = 0;
+    const id = c.imgId;
+    idbSet('img:' + id, blob).then(() => {
+      if (c.imgId !== id || epoch !== myEpoch) idbDel('img:' + id);     // 保存中に消された場合の掃除
+    }).catch(() => {});
+    return true;
+  } finally {
+    if (c.token === token) c.loading = false;
+    schedule();
+  }
+}
+function removeCellImage(c) {
+  c.token = (c.token || 0) + 1; c.loading = false;                     // 読み込み中なら取り消し
+  if (c.imgId) idbDel('img:' + c.imgId); releaseImg(c.img); c.img = null; c.imgId = null; c.zoom = 1; c.panX = c.panY = 0;
+}
+
+/* ---------- まとめて追加 ---------- */
+const fileMulti = $('#fileMulti'), fileOne = $('#fileOne');
+$('#btnAdd').addEventListener('click', () => fileMulti.click());
+fileMulti.addEventListener('change', async () => {
+  const files = [...fileMulti.files]; fileMulti.value = '';
+  if (!files.length || !ready) return;
+  const myEpoch = epoch;
+  // 空きマスを先に確保（必要ならマス数を増やす）
+  const targets = []; let idx = 0;
+  for (let n = 0; n < files.length; n++) {
+    for (;;) {
+      if (idx >= S.count) { if (S.count >= MAX_CELLS) break; S.count++; ensureCells(S.count); }
+      const c = cells[idx];
+      if (c.img || c.loading || c.bigText.trim()) idx++; else break;
+    }
+    if (idx >= S.count) break;
+    cells[idx].loading = true; targets.push(cells[idx++]); // 入れ替えに強いよう、番号でなくマス自体を持つ
+  }
+  syncSettingsUI(); schedule();
+  let ok = 0;
+  let cancelled = false;
+  for (let n = 0; n < targets.length; n++) {
+    const c = targets[n];
+    if (epoch !== myEpoch) { cancelled = true; break; }                  // 途中でクリアされた
+    if (!c.loading) continue;                                             // 途中で「写真を外す」された
+    try { if (await setCellImage(c, files[n], myEpoch)) ok++; }
+    catch (e) { c.loading = false; console.warn(e); }
+  }
+  targets.forEach(c => { if (!c.img && c.loading && epoch !== myEpoch) c.loading = false; });
+  schedule();
+  if (cancelled) { toast('追加を中止しました'); return; }
+  const skipped = files.length - targets.length;
+  toast(`${ok}枚を追加しました` + (ok < targets.length ? '（読めない画像あり）' : '') + (skipped ? `／上限で${skipped}枚は未追加` : ''));
+});
+
+/* ---------- マス編集 ---------- */
+const ec = $('#editCanvas'), zoomRange = $('#zoomRange'), capInput = $('#capInput'), bigInput = $('#bigInput');
+function openEditor(i) {
+  openSheet($('#sheetEdit'));
+  editIndex = i; fillEditor();
+}
+function fillEditor() {
+  const c = cells[editIndex];
+  $('#editTitle').textContent = `マス ${editIndex + 1} / ${S.count}`;
+  capInput.value = c.caption; bigInput.value = c.bigText;
+  zoomRange.value = c.zoom; $('#zoomVal').textContent = c.zoom.toFixed(2);
+  $('#btnPrevCell').disabled = $('#btnSwapPrev').disabled = editIndex === 0;
+  $('#btnNextCell').disabled = $('#btnSwapNext').disabled = editIndex >= S.count - 1;
+  $('#btnRemove').disabled = $('#btnReset').disabled = !c.img;
+  sizeEditor(); renderEditor();
+}
+function sizeEditor() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 3);
+  const availW = Math.min($('#sheetEdit').clientWidth - 32, 380);
+  const availH = window.innerHeight * 0.38;
+  let w = availW, h = w * S.hPerW;
+  if (h > availH) { h = availH; w = h / S.hPerW; }
+  ec.style.width = w + 'px'; ec.style.height = h + 'px';
+  ec.width = Math.round(w * dpr); ec.height = Math.round(h * dpr);
+}
+function renderEditor() {
+  if (editIndex < 0) return;
+  const c = cells[editIndex], ctx = ec.getContext('2d'), W = ec.width, H = ec.height;
+  ctx.fillStyle = '#eee'; ctx.fillRect(0, 0, W, H);
+  if (c.img) {
+    drawCover(ctx, c.img, 0, 0, W, H, c);
+    ctx.strokeStyle = 'rgba(255,255,255,.55)'; ctx.lineWidth = 1;   // 三分割線
+    ctx.beginPath();
+    for (const t of [1 / 3, 2 / 3]) { ctx.moveTo(W * t, 0); ctx.lineTo(W * t, H); ctx.moveTo(0, H * t); ctx.lineTo(W, H * t); }
+    ctx.stroke();
+  } else {
+    ctx.fillStyle = '#999'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = `600 ${W * 0.05}px -apple-system,"Hiragino Sans",sans-serif`;
+    ctx.fillText(c.loading ? '読み込み中…' : '「写真を選ぶ」から追加', W / 2, H / 2);
+  }
+}
+// ドラッグ＆ピンチ
+const ptrs = new Map();
+ec.addEventListener('pointerdown', e => { ec.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY }); });
+ec.addEventListener('pointermove', e => {
+  if (!ptrs.has(e.pointerId) || editIndex < 0) return;
+  const c = cells[editIndex]; const prev = ptrs.get(e.pointerId);
+  ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (!c.img) return;
+  const r = ec.getBoundingClientRect();
+  if (ptrs.size === 1) {
+    c.panX += (e.clientX - prev.x) / r.width; c.panY += (e.clientY - prev.y) / r.height;
+  } else if (ptrs.size === 2) {
+    const other = [...ptrs.entries()].find(([id]) => id !== e.pointerId)[1];
+    const d0 = Math.hypot(prev.x - other.x, prev.y - other.y), d1 = Math.hypot(e.clientX - other.x, e.clientY - other.y);
+    if (d0 > 0) c.zoom = clamp(c.zoom * d1 / d0, 1, 6);
+    c.panX += (e.clientX - prev.x) / 2 / r.width; c.panY += (e.clientY - prev.y) / 2 / r.height;
+    zoomRange.value = c.zoom; $('#zoomVal').textContent = c.zoom.toFixed(2);
+  }
+  schedule(true);
+});
+['pointerup', 'pointercancel', 'lostpointercapture'].forEach(t => ec.addEventListener(t, e => {
+  if (ptrs.delete(e.pointerId) && ptrs.size === 0) schedule();      // 指を離したらプレビューも更新
+}));
+ec.addEventListener('wheel', e => {
+  if (editIndex < 0 || !cells[editIndex].img) return; e.preventDefault();
+  const c = cells[editIndex]; c.zoom = clamp(c.zoom * Math.exp(-e.deltaY * 0.002), 1, 6);
+  zoomRange.value = c.zoom; $('#zoomVal').textContent = c.zoom.toFixed(2); schedule();
+}, { passive: false });
+document.addEventListener('gesturestart', e => { if (e.target === ec) e.preventDefault(); });
+
+zoomRange.addEventListener('input', () => {
+  if (editIndex < 0) return; cells[editIndex].zoom = +zoomRange.value;
+  $('#zoomVal').textContent = (+zoomRange.value).toFixed(2); schedule(true);
+});
+zoomRange.addEventListener('change', () => schedule());
+capInput.addEventListener('input', () => { if (editIndex >= 0) { cells[editIndex].caption = capInput.value; schedule(); } });
+bigInput.addEventListener('input', () => { if (editIndex >= 0) { cells[editIndex].bigText = bigInput.value; schedule(); } });
+$('#btnPick').addEventListener('click', () => fileOne.click());
+fileOne.addEventListener('change', async () => {
+  const f = fileOne.files[0]; fileOne.value = '';
+  if (!f || editIndex < 0) return;
+  const c = cells[editIndex];
+  try { await setCellImage(c, f); } catch (e) { toast('この画像は読み込めませんでした'); }
+  if (editIndex >= 0 && cells[editIndex] === c) fillEditor();
+});
+$('#btnRemove').addEventListener('click', () => { removeCellImage(cells[editIndex]); fillEditor(); schedule(); });
+$('#btnReset').addEventListener('click', () => { const c = cells[editIndex]; c.zoom = 1; c.panX = c.panY = 0; fillEditor(); schedule(); });
+$('#btnPrevCell').addEventListener('click', () => { if (editIndex > 0) { editIndex--; fillEditor(); } });
+$('#btnNextCell').addEventListener('click', () => { if (editIndex < S.count - 1) { editIndex++; fillEditor(); } });
+function swap(d) {
+  const j = editIndex + d; if (j < 0 || j >= S.count) return;
+  [cells[editIndex], cells[j]] = [cells[j], cells[editIndex]]; editIndex = j; fillEditor(); schedule();
+}
+$('#btnSwapPrev').addEventListener('click', () => swap(-1));
+$('#btnSwapNext').addEventListener('click', () => swap(1));
+$('#btnEditDone').addEventListener('click', closeSheets);
+
+/* ---------- レイアウト設定 ---------- */
+$('#btnSettings').addEventListener('click', () => { syncSettingsUI(); openSheet($('#sheetSettings')); });
+function syncSettingsUI() {
+  document.querySelectorAll('#sheetSettings [data-key]').forEach(el => {
+    const v = S[el.dataset.key];
+    if (el.type === 'checkbox') el.checked = !!v;
+    else if (el.tagName === 'SELECT') {
+      const opt = [...el.options].find(o => Math.abs(parseFloat(o.value) - v) < 1e-4) || [...el.options].find(o => o.value === String(v));
+      if (opt) el.value = opt.value;
+    } else el.value = v;
+  });
+  document.querySelectorAll('[data-show]').forEach(el => el.textContent = S[el.dataset.show]);
+  $('#countOut').textContent = S.count;
+}
+document.querySelectorAll('#sheetSettings [data-key]').forEach(el => {
+  el.addEventListener(el.type === 'range' ? 'input' : 'change', () => {
+    const t = el.dataset.type;
+    S[el.dataset.key] = t === 'int' ? parseInt(el.value, 10) : t === 'float' ? parseFloat(el.value) : t === 'bool' ? el.checked : el.value;
+    document.querySelectorAll(`[data-show="${el.dataset.key}"]`).forEach(s => s.textContent = S[el.dataset.key]);
+    schedule();
+  });
+  if (el.type === 'color') el.addEventListener('input', () => { S[el.dataset.key] = el.value; schedule(); });
+});
+$('#countMinus').addEventListener('click', () => { S.count = Math.max(1, S.count - 1); syncSettingsUI(); schedule(); });
+$('#countPlus').addEventListener('click', () => { S.count = Math.min(MAX_CELLS, S.count + 1); ensureCells(S.count); syncSettingsUI(); schedule(); });
+$('#btnResetLayout').addEventListener('click', () => { const n = S.count; S = { ...DEF, count: n }; syncSettingsUI(); schedule(); });
+let clearArmT = 0;
+$('#btnClearAll').addEventListener('click', async e => {
+  const btn = e.currentTarget;
+  if (!btn.dataset.armed) {            // 1回目：確認状態にする（confirm()は埋め込み表示で使えないため）
+    btn.dataset.armed = '1'; btn.textContent = 'もう一度押すと全消去';
+    clearTimeout(clearArmT); clearArmT = setTimeout(() => { delete btn.dataset.armed; btn.textContent = 'すべてクリア'; }, 3000);
+    return;
+  }
+  delete btn.dataset.armed; btn.textContent = 'すべてクリア'; clearTimeout(clearArmT);
+  epoch++;                                         // 進行中の読み込みをすべて無効化
+  cells.forEach(c => releaseImg(c.img));
+  cells = []; S = { ...DEF }; ensureCells(S.count);
+  try { await idbClear(); } catch (e) {}
+  syncSettingsUI(); schedule(); closeSheets(); toast('クリアしました');
+});
+
+/* ---------- 書き出し ---------- */
+const pad2 = n => String(n).padStart(2, '0');
+function fileName() { const d = new Date(); return `collage-${d.getFullYear()}${pad2(d.getMonth() + 1)}${pad2(d.getDate())}-${pad2(d.getHours())}${pad2(d.getMinutes())}.png`; }
+$('#btnExport').addEventListener('click', async () => {
+  if (cells.slice(0, S.count).some(c => c.loading)) { toast('写真の読み込み中です。少しお待ちください'); return; }
+  if (document.fonts && document.fonts.ready) await document.fonts.ready;
+  const cv = document.createElement('canvas');
+  const L = computeLayout(cv.getContext('2d'), S.outW);
+  if (L.W * L.H > MAX_CANVAS_AREA) { toast('画像が大きすぎます。マス数か書き出し幅を減らしてください', 3200); return; }
+  render(cv, true);
+  const blob = await new Promise(r => cv.toBlob(r, 'image/png'));
+  cv.width = cv.height = 0;
+  if (!blob) { toast('書き出しに失敗しました'); return; }
+  if (exportURL) URL.revokeObjectURL(exportURL);
+  exportURL = URL.createObjectURL(blob);
+  exportFile = new File([blob], fileName(), { type: 'image/png' });
+  $('#exportImg').src = exportURL;
+  $('#exportInfo').textContent = `${L.W} × ${L.H}px ／ ${(blob.size / 1024 / 1024).toFixed(1)}MB`;
+  let canShare = false;
+  try { canShare = !!(navigator.canShare && navigator.canShare({ files: [exportFile] })); } catch (e) {}
+  const embedded = window.self !== window.top;   // 埋め込み表示ではダウンロード不可→長押し保存を案内
+  $('#btnShare').style.display = canShare && !embedded ? '' : 'none';
+  $('#btnDownload').style.display = embedded ? 'none' : '';
+  openSheet($('#sheetExport'));
+});
+// 共有はボタンのタップ内で同期的に呼ぶ（Safariのユーザー操作判定対策で、画像は先に生成済み）
+$('#btnShare').addEventListener('click', async () => {
+  try { await navigator.share({ files: [exportFile] }); }
+  catch (e) { if (e.name !== 'AbortError') toast('共有できませんでした。長押し保存をお試しください'); }
+});
+$('#btnDownload').addEventListener('click', () => {
+  const a = document.createElement('a'); a.href = exportURL; a.download = exportFile.name;
+  document.body.appendChild(a); a.click(); a.remove();
+});
+
+/* ---------- IndexedDB 自動保存（Safariがタブを破棄しても復元できる） ---------- */
+const DBN = 'collage-maker', ST = 'kv';
+let dbP = null;
+function db() {
+  if (!dbP) dbP = new Promise((res, rej) => {
+    const r = indexedDB.open(DBN, 1);
+    r.onupgradeneeded = () => r.result.createObjectStore(ST);
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  });
+  return dbP;
+}
+async function tx(mode, fn) {
+  const d = await db();
+  return new Promise((res, rej) => {
+    const t = d.transaction(ST, mode); const req = fn(t.objectStore(ST));
+    t.oncomplete = () => res(req && req.result); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error);
+  });
+}
+const idbSet = (k, v) => tx('readwrite', s => s.put(v, k));
+const idbGet = k => tx('readonly', s => s.get(k));
+const idbDel = k => tx('readwrite', s => s.delete(k)).catch(() => {});
+const idbClear = () => tx('readwrite', s => s.clear());
+let saveT;
+function saveState() {
+  clearTimeout(saveT);
+  saveT = setTimeout(() => {
+    idbSet('state', { v: 1, uid, S, cells: cells.map(c => ({ imgId: c.imgId, zoom: c.zoom, panX: c.panX, panY: c.panY, caption: c.caption, bigText: c.bigText })) })
+      .catch(e => console.warn('save failed', e));
+  }, 500);
+}
+async function restore() {
+  try {
+    const st = await idbGet('state');
+    if (!st) return;
+    const saved = { ...st.S };
+    if (saved.ratio != null && saved.hPerW == null) { saved.hPerW = saved.ratio; } delete saved.ratio; // 旧キー移行
+    S = { ...DEF, ...saved }; uid = Math.max(uid, st.uid || 0);
+    cells = [];
+    for (const sc of st.cells) {
+      const c = { ...newCell(), ...sc, img: null };
+      if (sc.imgId) {
+        const b = await idbGet('img:' + sc.imgId);
+        if (b) { try { c.img = await blobToImg(b); } catch (e) { c.imgId = null; } } else c.imgId = null;
+      }
+      cells.push(c);
+    }
+  } catch (e) { console.warn('restore failed', e); }
+}
+
+/* ---------- 起動 ---------- */
+(async () => {
+  const lockBtns = ['#btnAdd', '#btnSettings', '#btnExport'].map(q => $(q));
+  lockBtns.forEach(b => b.disabled = true);      // 復元が終わるまで操作させない（復元中の追加が上書きされるのを防ぐ）
+  ensureCells(S.count); schedule();
+  await restore();
+  epoch++; ready = true;
+  lockBtns.forEach(b => b.disabled = false);
+  ensureCells(S.count); syncSettingsUI(); schedule();
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+})();
+window.addEventListener('resize', () => { if (editIndex >= 0) sizeEditor(); schedule(); });
+</script>
+</body>
+</html>
