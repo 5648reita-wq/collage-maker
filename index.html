@@ -52,9 +52,9 @@ main{padding:4px 12px calc(96px + env(safe-area-inset-bottom));display:flex;flex
   overflow-y:auto;-webkit-overflow-scrolling:touch;touch-action:pan-y;
   background:var(--panel);border-radius:18px 18px 0 0;z-index:30;
   padding:8px 16px calc(18px + env(safe-area-inset-bottom));
-  transform:translateY(110%);transition:transform .45s var(--spring);
+  transform:translateY(110%);transition:transform .45s var(--spring), bottom .25s ease;
   box-shadow:0 -6px 30px rgba(0,0,0,.18);overscroll-behavior:contain}
-.sheet.open{transform:translateY(0)}
+.sheet.open{transform:translateY(0);bottom:var(--kb, 0px)} /* キーボードの上へ持ち上げるのは開いているシートだけ */
 .grab{width:40px;height:5px;border-radius:3px;background:#d4d4db;margin:2px auto 10px}
 .sheet-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 -16px 10px;padding:8px 16px;
   position:sticky;top:-8px;background:var(--panel);z-index:2;border-bottom:1px solid var(--line)} /* 見出しと閉じるを常に表示 */
@@ -136,7 +136,7 @@ input[type=color]{width:100%;height:42px;border:1px solid var(--line);border-rad
   <label class="check"><input type="checkbox" id="joinRight"> 右のマスとキャプションを1つにまとめる</label>
   <label class="check"><input type="checkbox" id="rowBleed"> この行をすき間なし（端までぴったり）にする</label>
   <label class="f">タイトル（写真の左上に表示）</label>
-  <input type="text" id="titleInput" enterkeyhint="done">
+  <textarea id="titleInput" rows="2" style="min-height:64px"></textarea>
   <label class="f" id="capLabel">キャプション（改行・絵文字OK）</label>
   <textarea id="capInput"></textarea>
   <div class="row">
@@ -226,8 +226,15 @@ input[type=color]{width:100%;height:42px;border:1px solid var(--line);border-rad
 const $ = s => document.querySelector(s);
 // 実際に見えている画面の高さ（Safariのアドレスバー・ツールバー・キーボードを除く）をCSSへ渡す
 function setVVH() {
-  const h = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+  const vv = window.visualViewport;
+  const h = vv ? vv.height : window.innerHeight;
   document.documentElement.style.setProperty('--vvh', Math.round(h) + 'px');
+  /* iPhone Safariはキーボードが出ても position:fixed の基準(レイアウト表示域)が縮まないため、
+     bottom:0 のシートはキーボードの裏に入る。見えている範囲(visualViewport)の下端までの差を
+     --kb としてシートの bottom に入れ、シートをキーボードの上に持ち上げる */
+  let kb = 0;
+  if (vv) { kb = window.innerHeight - vv.height - vv.offsetTop; if (kb < 60) kb = 0; }   // 60px未満はツールバーの伸縮とみなす
+  document.documentElement.style.setProperty('--kb', Math.round(kb) + 'px');
 }
 setVVH();
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -441,7 +448,7 @@ function drawTitle(ctx, text, x, y, w, fs) {
   const tfs = fs * 1.05, lh = tfs * 1.3, padX = tfs * 0.55, padY = tfs * 0.32, inset = Math.max(w * 0.03, tfs * 0.4);
   ctx.save();
   ctx.font = fontStr(tfs, true);
-  const lines = wrapText(ctx, text, w - inset * 2 - padX * 2).slice(0, 3);
+  const lines = wrapText(ctx, text, w - inset * 2 - padX * 2).slice(0, 6);   // 改行は入力どおり反映（最大6行）
   let tw = 0; for (const l of lines) tw = Math.max(tw, ctx.measureText(l).width);
   const bw = tw + padX * 2, bh = lines.length * lh + padY * 2, bx = x + inset, by = y + inset, r = Math.min(tfs * 0.35, bh / 2);
   ctx.globalAlpha = 0.72; ctx.fillStyle = S.capBg;
@@ -795,7 +802,6 @@ zoomRange.addEventListener('input', () => {
 zoomRange.addEventListener('change', () => schedule());
 capInput.addEventListener('input', () => { if (editIndex >= 0) { cells[leaderOf(editIndex)].caption = capInput.value; schedule(); } });
 $('#titleInput').addEventListener('input', e => { if (editIndex >= 0) { cells[editIndex].title = e.target.value; schedule(); } });
-$('#titleInput').addEventListener('keydown', e => { if (e.key === 'Enter') e.target.blur(); });
 $('#joinRight').addEventListener('change', e => {
   if (editIndex < 0) return;
   const c = cells[editIndex], next = cells[editIndex + 1];
@@ -1033,7 +1039,34 @@ async function restore() {
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 })();
 window.addEventListener('resize', () => { setVVH(); if (editIndex >= 0) sizeEditor(); schedule(); });
-if (window.visualViewport) visualViewport.addEventListener('resize', setVVH);
+/* 入力欄にフォーカスしたら、キーボードが出終わるのを待ってから、その欄がシートの見える範囲に入るようシート内をスクロール */
+function keepFieldVisible(el) {
+  const sh = el && el.closest && el.closest('.sheet.open'); if (!sh) return;
+  const head = sh.querySelector('.sheet-head');
+  const sr = sh.getBoundingClientRect(), r = el.getBoundingClientRect();
+  const visTop = sr.top + (head ? head.offsetHeight : 0) + 36;   // 欄の見出し（「タイトル」など）も見えるように
+  const visBottom = Math.min(sr.bottom, window.visualViewport ? window.visualViewport.height : window.innerHeight) - 12;
+  const want = Math.min(r.height, visBottom - visTop);                // 欄が高すぎる時は上側を優先
+  if (r.top < visTop) sh.scrollTop -= (visTop - r.top);
+  else if (r.top + want > visBottom) sh.scrollTop += (r.top + want - visBottom);
+}
+const isSheetField = el => el && el.matches && el.matches('.sheet textarea, .sheet input[type=text]');
+let kbT = 0;
+document.addEventListener('focusin', e => {
+  if (!isSheetField(e.target)) return;
+  clearTimeout(kbT);
+  kbT = setTimeout(() => { setVVH(); requestAnimationFrame(() => keepFieldVisible(e.target)); }, 350);   // キーボードのアニメーション後
+});
+document.addEventListener('focusout', () => { setTimeout(setVVH, 100); });
+function onViewportChange() {
+  setVVH();
+  const a = document.activeElement;
+  if (isSheetField(a)) requestAnimationFrame(() => keepFieldVisible(a));
+}
+if (window.visualViewport) {
+  visualViewport.addEventListener('resize', onViewportChange);
+  visualViewport.addEventListener('scroll', onViewportChange);   // iOSがページをずらした時も追従
+}
 </script>
 </body>
 </html>
