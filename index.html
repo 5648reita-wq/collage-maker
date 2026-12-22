@@ -122,6 +122,7 @@ input[type=color]{width:100%;height:42px;border:1px solid var(--line);border-rad
 <input type="file" id="fileMulti" accept="image/*" multiple hidden>
 <input type="file" id="fileOne" accept="image/*" hidden>
 <input type="file" id="fileInsert" accept="image/*" multiple hidden>
+<input type="file" id="fileFill" accept="image/*" multiple hidden>
 
 <div class="backdrop" id="backdrop"></div>
 
@@ -765,12 +766,17 @@ function removeCellImage(c) {
 /* ---------- まとめて追加 ---------- */
 const fileMulti = $('#fileMulti'), fileOne = $('#fileOne');
 $('#btnAddMulti').addEventListener('click', () => fileMulti.click());
-fileMulti.addEventListener('change', async () => {
+fileMulti.addEventListener('change', () => {
   const files = [...fileMulti.files]; fileMulti.value = '';
+  addFilesFrom(0, files);
+});
+/* start番目のマスから後ろへ、空いているマスに順に写真を入れる（写真が入っているマスは上書きせず飛ばす）。
+   足りなければマス数を増やす。「まとめて追加」は start=0、編集画面の灰色の枠からは start=そのマス */
+async function addFilesFrom(start, files) {
   if (!files.length || !ready) return;
   const myEpoch = epoch;
   // 空きマスを先に確保（必要ならマス数を増やす）
-  const targets = []; let idx = 0;
+  const targets = []; let idx = start;
   for (let n = 0; n < files.length; n++) {
     for (;;) {
       if (idx >= S.count) { if (S.count >= MAX_CELLS) break; S.count++; ensureCells(S.count); }
@@ -794,8 +800,9 @@ fileMulti.addEventListener('change', async () => {
   schedule();
   if (cancelled) { toast('追加を中止しました'); return; }
   const skipped = files.length - targets.length;
+  if (editIndex >= 0) fillEditor();                  // 編集中のマスに写真が入ったら表示を更新
   toast(`${ok}枚を追加しました` + (ok < targets.length ? '（読めない画像あり）' : '') + (skipped ? `／上限で${skipped}枚は未追加` : ''));
-});
+}
 
 /* ---------- マス編集 ---------- */
 const ec = $('#editCanvas'), zoomRange = $('#zoomRange'), capInput = $('#capInput');
@@ -915,7 +922,17 @@ $('#rowBleed').addEventListener('change', e => {
 });
 $('#btnPick').addEventListener('click', () => fileOne.click());
 // 写真が無いマスは、編集プレビューのグレーの四角をタップしても写真を選べる（写真がある時はドラッグ操作を優先）
-ec.addEventListener('click', () => { if (editIndex >= 0 && !cells[editIndex].img && !cells[editIndex].loading) fileOne.click(); });
+// 写真が無いマスは、編集プレビューのグレーの四角をタップして写真を選べる（複数可：1枚目はこのマス、残りは後ろの空きマスへ順に）
+const fileFill = $('#fileFill');
+let fillFrom = -1;
+ec.addEventListener('click', () => {
+  if (editIndex >= 0 && !cells[editIndex].img && !cells[editIndex].loading) { fillFrom = editIndex; fileFill.click(); }
+});
+fileFill.addEventListener('change', () => {
+  const files = [...fileFill.files]; fileFill.value = '';
+  const st = fillFrom; fillFrom = -1;
+  if (st >= 0) addFilesFrom(st, files);
+});
 /* 途中に挿入：今のマスの前／後ろに新しいマスを作り、選んだ写真を入れる（複数選べば順に並べて挿入）。
    後ろのマスは1つずつ後ろへずれる */
 let insertAt = -1;
