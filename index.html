@@ -17,10 +17,20 @@
 html,body{margin:0;background:var(--bg);color:var(--ink);
   font-family:-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif}
 body.lock{overflow:hidden}
-header{padding:calc(env(safe-area-inset-top) + 12px) 16px 8px;display:flex;align-items:baseline;gap:10px}
-header h1{font-size:18px;margin:0}
-header span{font-size:12px;color:var(--sub)}
-main{padding:4px 12px calc(96px + env(safe-area-inset-bottom));display:flex;flex-direction:column;align-items:center}
+header{padding:calc(env(safe-area-inset-top) + 10px) 16px 6px;display:flex;align-items:baseline;gap:10px}
+/* 右上のマス数ステッパー [ − | ◯マス | ＋ ]。見た目は高さ34px、押せる範囲は上下に広げて約44px */
+.count-step{margin-left:auto;align-self:center;flex:none;display:flex;align-items:center;height:34px;border-radius:999px;
+  background:var(--accent);color:#fff;white-space:nowrap}
+.count-step button{appearance:none;border:0;background:none;color:#fff;width:38px;height:34px;font:600 20px/1 inherit;
+  touch-action:manipulation;position:relative;border-radius:999px;transition:transform .12s var(--press),background .12s}
+.count-step button::after{content:'';position:absolute;inset:-5px 0}   /* タップ領域を上下に広げる */
+.count-step button:active{transform:scale(.88);background:rgba(255,255,255,.18)}
+.count-step button:disabled{opacity:.3}
+.count-step output{min-width:3.7em;text-align:center;font:700 13px/1 inherit;font-variant-numeric:tabular-nums}
+header h1{font-size:18px;margin:0;white-space:nowrap;flex:none}
+header span{font-size:12px;color:var(--sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+@media (max-width:359px){header span{display:none}}   /* 狭い画面では「自動保存」を省き、タイトルと右上のマス数を1行に保つ */
+main{padding:4px 12px calc(36px + env(safe-area-inset-bottom));display:flex;flex-direction:column;align-items:center}
 #preview{width:100%;max-width:520px;height:auto;display:block;border-radius:6px;
   box-shadow:0 2px 14px rgba(0,0,0,.12);background:#fff;cursor:pointer;
   -webkit-touch-callout:none;-webkit-user-select:none;user-select:none} /* 長押しでiOSのメニューを出さない */
@@ -34,14 +44,21 @@ main{padding:4px 12px calc(96px + env(safe-area-inset-bottom));display:flex;flex
 .btn.primary{background:var(--accent);color:#fff;border-color:var(--accent)}
 .btn.primary:active{background:#333}
 .btn.danger{color:#c2271d}
-.btn.small{font-size:13px;padding:10px 10px;border-radius:10px}
+.btn.small{font-size:13px;padding:10px 10px;border-radius:10px;min-height:44px} /* 指で押しやすい44px以上 */
 .btn:disabled{opacity:.4}
 
-.bar{position:fixed;left:0;right:0;bottom:0;display:flex;gap:8px;justify-content:center;
-  padding:10px 12px calc(10px + env(safe-area-inset-bottom));
-  background:rgba(242,242,245,.86);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
-  border-top:1px solid var(--line);z-index:10}
-.bar .btn{flex:1;max-width:420px}
+/* メイン画面の流れ：① 並べる → ② 全体を整える → ③ 書き出す（番号と下向きの矢印で目線を上から下へ） */
+.step-no{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;
+  background:var(--accent);color:#fff;font:700 12px/1 inherit;margin-right:8px;flex:none}
+.step-hint{display:flex;align-items:center;align-self:stretch;max-width:520px;width:100%;margin:0 auto 8px;font-size:13px;color:var(--ink)}
+.step-title{display:flex;align-items:center;font-weight:700;font-size:16px;color:var(--ink)}
+.flow-arrow{width:2px;height:16px;margin:6px auto 2px;background:linear-gradient(var(--line),#b8b8c2);position:relative}
+.flow-arrow::after{content:'';position:absolute;left:50%;bottom:-2px;width:9px;height:9px;border-right:2px solid #b8b8c2;
+  border-bottom:2px solid #b8b8c2;transform:translateX(-50%) rotate(45deg)}
+.step-card{width:100%;max-width:520px;background:var(--panel);border:1px solid var(--line);border-radius:14px}
+.export-card{margin-top:8px;padding:10px 14px 10px;display:flex;flex-direction:column;gap:8px;
+  border-color:#111;box-shadow:0 6px 20px rgba(0,0,0,.08)}
+.export-btn{width:100%;min-height:56px;font-size:17px;border-radius:14px}
 
 /* ボトムシート：スプリング（少しオーバーシュート）で下から出る */
 .backdrop{position:fixed;inset:0;background:rgba(0,0,0,.35);opacity:0;pointer-events:none;
@@ -70,15 +87,92 @@ input[type=color]{width:100%;height:42px;border:1px solid var(--line);border-rad
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
 .stepper{display:flex;align-items:center;gap:10px}
 .stepper output{min-width:3em;text-align:center;font-weight:700;font-size:18px}
-.font-sample{margin-top:8px;padding:12px;border-radius:10px;background:#000;color:#fff;font-size:20px;text-align:center;line-height:1.4}
-.layout-head{margin:26px -16px 0;padding:12px 16px 4px;border-top:8px solid #f2f2f5;font-weight:700;font-size:15px}
+.sample-wrap{margin-top:16px;border-radius:12px;overflow:hidden;
+  background:repeating-conic-gradient(#e6e6ea 0 25%, #fafafc 0 50%) 0 0/14px 14px}   /* 薄い市松模様：背景の透け具合が分かる */
+.font-sample{padding:12px 14px;min-height:58px;display:flex;align-items:center;justify-content:center;background:#000;color:#fff;
+  font-size:22px;line-height:1.3;white-space:nowrap;overflow:hidden;text-align:center}
+.colors{margin-top:12px;gap:10px}
+.cpick{display:flex;align-items:center;justify-content:space-between;gap:8px;border:1px solid var(--line);border-radius:12px;
+  padding:6px 8px 6px 14px;font-size:14px;color:var(--ink);background:#fafafc;min-height:48px}
+.cpick input[type=color]{width:56px;height:34px;padding:2px;border-radius:8px;flex:none}
+/* 編集ページ：画面いっぱい。上部バー48px／プレビュー約41%（固定）／操作パネル（ここだけスクロール）
+   キーボード表示中はページの下端をキーボードの上に合わせ、プレビューを140pxに縮める */
+:root{--pvh:calc((var(--vvh, 100dvh) - 48px - env(safe-area-inset-top)) * .41)}
+body.kb{--pvh:140px}
+#sheetEdit.sheet{left:0;right:0;top:auto;max-width:none;max-height:none;margin:0;border-radius:0;padding:0;box-shadow:none;
+  height:var(--vvh, 100dvh);display:flex;flex-direction:column;overflow:hidden;background:#fff;z-index:35;
+  /* 開く時は、タップしたマスの位置から拡大して出てくる（共有要素の拡大に近い動き） */
+  transform:scale(.55);opacity:0;visibility:hidden;pointer-events:none;transform-origin:var(--ox, 50%) var(--oy, 50%);   /* 閉じた瞬間からタップを受けない */
+  transition:transform .42s var(--spring), opacity .2s ease, visibility 0s linear .42s, bottom .25s ease}
+#sheetEdit.sheet.open{transform:none;opacity:1;visibility:visible;pointer-events:auto;transition:transform .42s var(--spring), opacity .18s ease, visibility 0s, bottom .25s ease}
+.page-head{flex-shrink:0;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:6px;
+  height:calc(48px + env(safe-area-inset-top));padding:env(safe-area-inset-top) 10px 0;border-bottom:1px solid var(--line);background:#fff}
+.page-head .nav{display:flex;align-items:center;gap:4px}
+.page-head .nav button{appearance:none;border:0;background:none;font:600 24px/1 inherit;color:var(--ink);width:44px;height:44px;border-radius:10px;
+  transition:transform .12s var(--press),background .12s}
+.page-head .nav button:active{transform:scale(.9);background:#f0f0f3}
+.page-head .nav button:disabled{opacity:.25}
+.page-head h2{margin:0;font-size:16px;font-variant-numeric:tabular-nums;min-width:6.5em;text-align:center}
+.page-head .done{justify-self:end;min-height:38px;padding:8px 16px}
+.edit-preview{flex-shrink:0;height:var(--pvh);display:flex;align-items:center;justify-content:center;padding:10px;
+  background:#efeff3;transition:height .22s ease}
+.edit-preview canvas{touch-action:none;border-radius:6px;background:#e4e4ea;display:block;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.15)}
+.edit-panel{position:relative;flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;
+  padding:16px 16px calc(28px + env(safe-area-inset-bottom))}
+.edit-panel .hr{height:1px;background:var(--line);margin:20px 0}
+.edit-panel textarea{margin:0}
+.edit-panel textarea + textarea{margin-top:12px}
+.tiny{font-size:12px;color:var(--sub);margin:6px 0 0}
+#capLabel:empty{display:none}
+.inline{display:flex;align-items:center;gap:12px;margin-top:14px}
+.inline label{font-size:13px;color:var(--sub);white-space:nowrap}
+.inline input[type=range]{flex:1}
+.inline .check{margin:0}
+.btn.tall{min-height:46px}
+details.more{margin-top:6px;border:1px solid var(--line);border-radius:12px;padding:0 14px}
+details.more summary{list-style:none;cursor:pointer;padding:14px 0;font-weight:600;font-size:14px;display:flex;justify-content:space-between}
+details.more summary::-webkit-details-marker{display:none}
+details.more summary::after{content:'▾';color:var(--sub)}
+details.more[open] summary::after{content:'▴'}
+details.more[open]{padding-bottom:14px}
+.main-more{width:100%;max-width:520px;margin-top:8px;background:var(--panel)}
+.main-more summary{padding:12px 0}
+.main-more .f{margin:8px 0 4px}
+.main-more select,.main-more input[type=color]{min-height:44px;height:44px;padding-top:6px;padding-bottom:6px}
+.stepper.mini{gap:6px;justify-content:space-between}
+.stepper.mini .btn{min-width:44px}
+.stepper.mini output{font-size:17px;min-width:2em}
+.danger-sec{color:#c2271d}
 .seg{display:flex;gap:6px}.seg .btn{flex:1;padding:11px 4px}
 .seg .btn.on{background:var(--accent);color:#fff;border-color:var(--accent)}
+.sec{margin:22px -16px 0;padding:12px 16px 2px;border-top:8px solid #f2f2f5;font-weight:700;font-size:15px;scroll-margin-top:56px}
+.note-s{font-size:12px;color:var(--sub);margin:4px 0 0}
+/* 文字の位置：十字キー（3×3、中央はリセット） */
+.dpad-wrap{display:flex;gap:14px;align-items:center;margin-top:10px}
+.dpad{touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;display:grid;grid-template-columns:repeat(3,52px);grid-template-rows:repeat(3,52px);gap:9px;flex:none}
+.dpad button{appearance:none;border:1px solid var(--line);background:var(--panel);border-radius:12px;font:700 18px/1 inherit;color:var(--ink);
+  touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;
+  transition:transform .12s var(--press),background .12s}
+.dpad button:active{transform:scale(.92);background:#ececf1}
+.dpad .rst{font-size:12px;font-weight:600}
+.dpad-info{flex:1;min-width:0;font-size:13px;color:var(--sub);line-height:1.5}
+.dpad-info b{display:block;font-size:17px;color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap}
+.dpad-info b i{display:block;font-style:normal;font-size:13px;font-weight:600;color:var(--sub)}
+body.dragging{overscroll-behavior:none}   /* 持ち上げ中はページの引っぱり（バウンス）も止める */
+/* 確認ダイアログ（ページ内。埋め込み表示でも動く） */
+.modal{position:fixed;inset:0;z-index:70;display:flex;align-items:center;justify-content:center;padding:24px;
+  background:rgba(0,0,0,.4);opacity:0;pointer-events:none;transition:opacity .2s}
+.modal.open{opacity:1;pointer-events:auto}
+.modal .card{background:#fff;border-radius:18px;padding:20px 18px 14px;max-width:360px;width:100%;
+  transform:scale(.92);transition:transform .35s var(--spring)}
+.modal.open .card{transform:scale(1)}
+.modal p{margin:0 0 14px;font-size:15px;line-height:1.55;white-space:pre-line}
+.btn.danger-fill{background:#c2271d;border-color:#c2271d;color:#fff}
 .check{display:flex;align-items:center;gap:8px;font-size:15px;margin-top:14px}
 .check input{width:20px;height:20px}
 
 .edit-wrap{display:flex;justify-content:center}
-#editCanvas{touch-action:none;border-radius:8px;background:#eee;display:block;cursor:pointer}
+
 .small-note{font-size:12px;color:var(--sub);margin:6px 0 0;text-align:center}
 
 #expList figure{margin:12px 0 0}
@@ -94,7 +188,7 @@ input[type=color]{width:100%;height:42px;border:1px solid var(--line);border-rad
   opacity:0;pointer-events:none;transition:opacity .2s, transform .35s var(--spring);z-index:50;max-width:90vw;text-align:center}
 .toast.show{opacity:1;transform:translate(-50%,0)}
 /* 削除の取り消しバー（下部ボタンの上に出す） */
-.snack{position:fixed;left:50%;bottom:calc(86px + env(safe-area-inset-bottom));transform:translate(-50%,20px);
+.snack{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translate(-50%,20px);
   display:flex;align-items:center;gap:12px;background:rgba(20,20,24,.94);color:#fff;font-size:14px;
   padding:8px 8px 8px 16px;border-radius:14px;opacity:0;pointer-events:none;z-index:45;
   transition:opacity .2s, transform .35s var(--spring)}
@@ -108,122 +202,143 @@ input[type=color]{width:100%;height:42px;border:1px solid var(--line);border-rad
 <link rel="stylesheet" id="gfCss" href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@400;700&family=Kosugi+Maru&family=M+PLUS+Rounded+1c:wght@400;700&family=Kiwi+Maru&family=Shippori+Mincho:wght@400;700&family=Zen+Old+Mincho:wght@400;700&family=Kaisei+Decol:wght@400;700&family=Klee+One&family=Yomogi&family=Zen+Kurenaido&family=Yuji+Syuku&family=Hachi+Maru+Pop&family=Yusei+Magic&family=Mochiy+Pop+One&family=Potta+One&family=DotGothic16&family=Dela+Gothic+One&family=RocknRoll+One&family=Rampart+One&family=M+PLUS+1+Code&display=swap">
 </head>
 <body>
-<header><h1>コラージュ工房</h1><span>自動保存されます</span></header>
+<header><h1>コラージュ工房</h1><span>自動保存</span>
+  <div class="count-step" role="group" aria-label="マス数">
+    <button id="cellMinus" aria-label="最後のマスを1つ減らす">−</button>
+    <output id="countBadge" aria-live="polite">2マス</output>
+    <button id="cellPlus" aria-label="最後にマスを1つ増やす">＋</button>
+  </div>
+</header>
 
 <main>
+  <p class="hint step-hint" id="hint"><span class="step-no">1</span><span>マスをタップで写真を追加・編集／長押しで並べ替え</span></p>
   <canvas id="preview" aria-label="コラージュのプレビュー"></canvas>
-  <p class="hint">マスをタップで編集／長押ししてドラッグで並べ替え</p>
+  <div class="flow-arrow" aria-hidden="true"></div>
+<!-- 全体の設定：コラージュのすぐ下。初期は閉じる -->
+  <details class="more main-more step-card" id="mainSettings" open>
+    <summary><span class="step-title"><span class="step-no">2</span>全体を整える</span></summary>
+    <!-- 1画面に収まるよう、2列でコンパクトに -->
+    <div class="grid2">
+      <div><label class="f">横の枚数（標準）</label>
+        <select data-key="cols" data-type="int"><option value="1">横1枚</option><option value="2">横2枚</option><option value="3">横3枚</option></select></div>
+      <div><label class="f">写真の比率（横:縦）</label>
+        <!-- value は hPerW = 縦÷横。例）横4:縦5 → 5/4 = 1.25 -->
+        <select data-key="hPerW" data-type="float">
+          <option value="1">1:1 正方形</option><option value="1.25">4:5</option><option value="1.3333333">3:4</option>
+          <option value="0.75">4:3</option><option value="0.5625">16:9</option></select></div>
+      <div><label class="f">キャプションの場所</label>
+        <select data-key="capMode"><option value="overlay">写真に重ねる</option><option value="below">写真の下</option></select></div>
+      <div><label class="f">書き出しの横幅</label>
+        <select data-key="outW" data-type="int"><option value="1080">1080px</option><option value="1440">1440px（高精細）</option></select></div>
+      <div><label class="f">外側の余白 <span data-show="margin"></span></label>
+        <input type="range" data-key="margin" data-type="float" min="0" max="90" step="1"></div>
+      <div><label class="f">マス間の余白 <span data-show="gap"></span></label>
+        <input type="range" data-key="gap" data-type="float" min="0" max="70" step="1"></div>
+      <div><label class="f">背景色</label><input type="color" data-key="bg"></div>
+    </div>
+    <div class="row" style="margin-top:12px"><button class="btn small" id="btnResetLayout">レイアウトを初期値に</button></div>
+  </details>
+
+  <div class="flow-arrow" aria-hidden="true"></div>
+  <!-- ③ 書き出し：上から「並べる → 整える → 書き出す」と目線が流れる位置に -->
+  <section class="step-card export-card">
+    <div class="step-title"><span class="step-no">3</span>書き出す</div>
+    <button class="btn primary export-btn" id="btnExport">画像を書き出す</button>
+    <p class="tiny" style="text-align:center">1枚で保存・SNS用に分けて保存を選べます</p>
+  </section>
 </main>
 
-<nav class="bar">
-  <button class="btn primary" id="btnExport">書き出し</button>
-</nav>
+<div class="modal" id="confirmBox" role="dialog" aria-modal="true">
+  <div class="card"><p id="confirmMsg"></p>
+    <div class="row"><button class="btn" id="confirmNo">やめる</button><button class="btn danger-fill" id="confirmYes">消す</button></div></div>
+</div>
 
-<input type="file" id="fileMulti" accept="image/*" multiple hidden>
-<input type="file" id="fileOne" accept="image/*" hidden>
 <input type="file" id="fileInsert" accept="image/*" multiple hidden>
 <input type="file" id="fileFill" accept="image/*" multiple hidden>
 
 <div class="backdrop" id="backdrop"></div>
 
 <!-- マス編集 -->
-<section class="sheet" id="sheetEdit" aria-label="マスの編集">
-  <div class="grab"></div>
-  <div class="sheet-head">
-    <button class="btn small" id="btnPrevCell">‹ 前</button>
-    <h2 id="editTitle">マス 1</h2>
-    <button class="btn small" id="btnNextCell">次 ›</button>
-  </div>
-  <div class="edit-wrap"><canvas id="editCanvas"></canvas></div>
-  <p class="small-note">ドラッグで位置、2本指ピンチで拡大</p>
-  <label class="f">拡大 <span id="zoomVal">1.00</span>×</label>
-  <input type="range" id="zoomRange" min="1" max="6" step="0.01" value="1">
-  <div class="row">
-    <button class="btn small" id="btnPick">写真を選ぶ</button>
-    <button class="btn small" id="btnReset">位置リセット</button>
-    <button class="btn small danger" id="btnRemove">写真を外す</button>
-  </div>
-  <label class="check"><input type="checkbox" id="joinRight"> 右のマスとキャプションを1つにまとめる</label>
-  <label class="f" id="rowColsLabel">この行の横の枚数</label>
-  <div class="seg" id="rowColsSeg">
-    <button class="btn small" data-n="1">横1枚（全幅）</button>
-    <button class="btn small" data-n="2">横2枚</button>
-    <button class="btn small" data-n="3">横3枚</button>
-  </div>
-  <label class="check"><input type="checkbox" id="rowBleed"> この行をすき間なし（端までぴったり）にする</label>
-  <label class="f">タイトル（写真の左上に表示）</label>
-  <textarea id="titleInput" rows="2" style="min-height:64px"></textarea>
-  <label class="f" id="capLabel">キャプション（改行・絵文字OK）</label>
-  <textarea id="capInput"></textarea>
-  <div class="row">
-    <button class="btn small" id="btnSwapPrev">← 前と入れ替え</button>
-    <button class="btn small" id="btnSwapNext">次と入れ替え →</button>
-  </div>
-  <div class="row">
-    <button class="btn small" id="btnInsertBefore">＋ この前に写真を挿入</button>
-    <button class="btn small" id="btnInsertAfter">この後に写真を挿入 ＋</button>
-  </div>
-  <div class="row"><button class="btn small danger" id="btnDeleteCell">🗑 このマスを削除（後ろのマスが詰まります）</button></div>
-  <div class="row"><button class="btn small" id="btnAddMulti">📷 写真をまとめて追加（空きマスへ順に）</button></div>
+<section class="sheet" id="sheetEdit" aria-label="マスの編集" role="dialog">
+  <header class="page-head">
+    <span></span>
+    <div class="nav">
+      <button id="btnPrevCell" aria-label="前のマス">‹</button>
+      <h2 id="editTitle">マス 1 / 8</h2>
+      <button id="btnNextCell" aria-label="次のマス">›</button>
+    </div>
+    <button class="btn small primary done" id="btnEditDone">完了</button>
+  </header>
 
-  <div class="layout-head">全体のレイアウト（すべてのマスに共通）</div>
-  <div id="layoutPanel">
+  <!-- 固定プレビュー（文字も書き出しと同じ見た目。十字キーで動かす文字を点線で囲む） -->
+  <div class="edit-preview" id="editPreview"><canvas id="editCanvas" aria-label="このマスのプレビュー"></canvas></div>
 
-  <label class="f">マス数</label>
-  <div class="stepper">
-    <button class="btn small" id="countMinus">−</button>
-    <output id="countOut">8</output>
-    <button class="btn small" id="countPlus">＋</button>
+  <!-- 操作パネル（ここだけスクロール） -->
+  <div class="edit-panel" id="editPanel">
+    <textarea id="titleInput" rows="2" style="min-height:56px" placeholder="タイトル（写真の左上に表示・改行OK）"></textarea>
+    <textarea id="capInput" style="min-height:76px" placeholder="キャプション（改行・絵文字OK）"></textarea>
+    <p class="tiny" id="capLabel"></p>
+    <label class="check"><input type="checkbox" id="joinRight"> 右のマスとキャプションを1つにまとめる</label>
+
+    <!-- 見本：フォント・サイズ・太字・文字色・背景色・濃さをその場で反映（固定の文） -->
+    <div class="sample-wrap"><div id="fontSample" class="font-sample">あいうえお‼️愛上大123ABC</div></div>
+    <select data-key="font" id="fontSelect" aria-label="フォント" style="margin-top:12px"></select>
+    <p class="small-note" id="fontStatus" style="text-align:left;margin:4px 0 0"></p>
+    <div class="inline">
+      <label>文字サイズ <span data-show="fontScale"></span></label>
+      <input type="range" data-key="fontScale" data-type="float" min="14" max="42" step="1" aria-label="文字サイズ">
+      <label class="check"><input type="checkbox" data-key="bold" data-type="bool"> 太字</label>
+    </div>
+    <div class="grid2 colors">
+      <label class="cpick">文字色<input type="color" data-key="capFg" aria-label="文字の色"></label>
+      <label class="cpick">背景色<input type="color" data-key="capBg" aria-label="キャプション背景の色"></label>
+    </div>
+    <div class="inline">
+      <label>背景の濃さ <span data-show="capOpacity"></span>%</label>
+      <input type="range" data-key="capOpacity" data-type="float" min="0" max="100" step="5" aria-label="キャプション背景の濃さ">
+    </div>
+    <p class="tiny">文字の設定は全マス共通（濃さ0%で背景なし・文字に縁取り）</p>
+
+    <div class="hr"></div>
+    <div class="seg" id="textTargetSeg">
+      <button class="btn small on" data-t="cap">キャプション</button>
+      <button class="btn small" data-t="title">タイトル</button>
+    </div>
+    <div class="dpad-wrap">
+      <div class="dpad" id="dpad">
+        <span></span><button data-dx="0" data-dy="-1" aria-label="上へ">▲</button><span></span>
+        <button data-dx="-1" data-dy="0" aria-label="左へ">◀</button><button class="rst" id="dpadReset" aria-label="位置を元に戻す">戻す</button><button data-dx="1" data-dy="0" aria-label="右へ">▶</button>
+        <span></span><button data-dx="0" data-dy="1" aria-label="下へ">▼</button><span></span>
+      </div>
+      <div class="dpad-info"><b id="offsetVal"><i>キャプション：</i>X:0 / Y:0</b><span id="offsetNote"></span></div>
+    </div>
+
+
+    <div class="hr"></div>
+    <div class="row" style="margin:0">
+      <button class="btn small tall" id="btnSwapPrev">← 前と入れ替え</button>
+      <button class="btn small tall" id="btnSwapNext">次と入れ替え →</button>
+    </div>
+    <div class="row">
+      <button class="btn small tall" id="btnInsertBefore">＋ 前に写真を挿入</button>
+      <button class="btn small tall" id="btnInsertAfter">後ろに写真を挿入 ＋</button>
+    </div>
+    <p class="tiny" id="rowColsLabel">この行の横の枚数</p>
+    <div class="seg" id="rowColsSeg" style="margin-top:6px">
+      <button class="btn small" data-n="1">横1枚</button>
+      <button class="btn small" data-n="2">横2枚</button>
+      <button class="btn small" data-n="3">横3枚</button>
+    </div>
+    <label class="check"><input type="checkbox" id="rowBleed"> この行をすき間なしにする</label>
+
+    <div class="hr"></div>
+    <div class="row" style="margin:0">
+      <button class="btn small tall danger" id="btnRemove">写真を外す</button>
+      <button class="btn small tall danger" id="btnDeleteCell">🗑 このマスを削除</button>
+    </div>
+    <div class="row"><button class="btn small danger" id="btnClearAll">すべてクリア（写真・文字も全部消す）</button></div>
+    <p class="tiny">消す操作は確認が出ます。マスの削除は5秒間「元に戻す」が使えます</p>
   </div>
-
-  <div class="grid2">
-    <div><label class="f">横の枚数（標準）</label>
-      <select data-key="cols" data-type="int"><option value="1">横1枚</option><option value="2">横2枚</option><option value="3">横3枚</option></select></div>
-    <div><label class="f">写真の比率（横:縦）</label>
-      <!-- value は hPerW = 縦÷横。例）横4:縦5 → 5/4 = 1.25 -->
-      <select data-key="hPerW" data-type="float">
-        <option value="1">1:1 正方形</option><option value="1.25">4:5</option><option value="1.3333333">3:4</option>
-        <option value="0.75">4:3</option><option value="0.5625">16:9</option></select></div>
-  </div>
-
-  <div class="grid2">
-    <div><label class="f">キャプション位置</label>
-      <select data-key="capMode"><option value="overlay">写真の下部に重ねる</option><option value="below">写真の下に置く</option></select></div>
-  </div>
-  <label class="f">フォント</label>
-  <select data-key="font" id="fontSelect"></select>
-  <div id="fontSample" class="font-sample">あいうえお‼️愛上大123ABC</div>
-  <p class="small-note" id="fontStatus" style="text-align:left"></p>
-
-  <label class="f">文字サイズ <span data-show="fontScale"></span></label>
-  <input type="range" data-key="fontScale" data-type="float" min="14" max="42" step="1">
-  <label class="check"><input type="checkbox" data-key="bold" data-type="bool"> 太字</label>
-
-  <div class="grid2">
-    <div><label class="f">外側の余白 <span data-show="margin"></span></label>
-      <input type="range" data-key="margin" data-type="float" min="0" max="90" step="1"></div>
-    <div><label class="f">マス間の余白 <span data-show="gap"></span></label>
-      <input type="range" data-key="gap" data-type="float" min="0" max="70" step="1"></div>
-  </div>
-
-  <div class="grid2">
-    <div><label class="f">背景色</label><input type="color" data-key="bg"></div>
-    <div><label class="f">キャプション背景</label><input type="color" data-key="capBg"></div>
-    <div><label class="f">キャプション文字</label><input type="color" data-key="capFg"></div>
-  </div>
-  <label class="f">キャプション背景の濃さ <span data-show="capOpacity"></span>%（0で背景なし・文字に縁取り）</label>
-  <input type="range" data-key="capOpacity" data-type="float" min="0" max="100" step="5">
-
-  <label class="f">書き出しの横幅</label>
-  <select data-key="outW" data-type="int">
-    <option value="1080">1080px（標準・SNS向け）</option><option value="1440">1440px（高精細）</option></select>
-
-  <div class="row" style="margin-top:20px">
-    <button class="btn small danger" id="btnClearAll">すべてクリア</button>
-    <button class="btn small" id="btnResetLayout">レイアウトを初期値に</button>
-  </div>
-  </div>
-  <div class="row"><button class="btn primary" id="btnEditDone">完了</button></div>
 </section>
 
 
@@ -270,6 +385,11 @@ function setVVH() {
   let kb = 0;
   if (vv) { kb = window.innerHeight - vv.height - vv.offsetTop; if (kb < 60) kb = 0; }   // 60px未満はツールバーの伸縮とみなす
   document.documentElement.style.setProperty('--kb', Math.round(kb) + 'px');
+  const kbOn = kb > 0;
+  if (document.body && document.body.classList.contains('kb') !== kbOn) {
+    document.body.classList.toggle('kb', kbOn);           // プレビューを120pxに縮める
+    if (typeof editIndex !== 'undefined' && editIndex >= 0) setTimeout(() => { sizeEditor(); renderEditor(); }, 240);
+  }
 }
 setVVH();
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -319,12 +439,12 @@ for (const [, list] of FONT_LIST) for (const [id, label, web, css] of list)
   FONTS[id] = { label, web, css: web ? `"${web}","Hiragino Sans",sans-serif` : css };
 const fontCss = id => `${(FONTS[id] || FONTS.gothic).css},${EMOJI}`;
 // hPerW = 写真の縦÷横（1=正方形, 1.25=横4:縦5, 0.75=横4:縦3）
-const DEF = { count: 8, cols: 2, hPerW: 1, capMode: 'overlay', font: 'gothic', fontScale: 22, bold: false,
+const DEF = { count: 2,   /* 最初は2マス。写真をまとめて選ぶと足りない分だけ自動で増える */ cols: 2, hPerW: 1, capMode: 'overlay', font: 'gothic', fontScale: 22, bold: false,
   margin: 0, gap: 0, /* 初期状態は写真をすき間なく並べる */ bleedRows: [], rowCols: [], bg: '#ffffff', capBg: '#000000', capFg: '#ffffff', capOpacity: 100, outW: 1080 };
 let S = { ...DEF };
 let cells = [];
 let uid = Date.now();
-const newCell = () => ({ imgId: null, img: null, loading: false, zoom: 1, panX: 0, panY: 0, caption: '', title: '', joinRight: false });
+const newCell = () => ({ imgId: null, img: null, loading: false, zoom: 1, panX: 0, panY: 0, caption: '', title: '', joinRight: false, capDX: 0, capDY: 0, titleDX: 0, titleDY: 0 });   // 文字の位置ずれ（マスの幅・高さに対する比率）
 const ensureCells = n => { while (cells.length < n) cells.push(newCell()); };
 
 /* ---------- 文字の折り返し（書記素単位＝絵文字を割らない＋簡易禁則） ---------- */
@@ -491,10 +611,12 @@ function drawCover(ctx, img, x, y, w, h, c) {
   ctx.drawImage(img, x + (w - dw) / 2 + c.panX * w, y + (h - dh) / 2 + c.panY * h, dw, dh);
   ctx.restore();
 }
-function drawCaption(ctx, it, L) {
-  const cx = it.spanX + it.spanW / 2;                 // 結合時はグループ全体の中央
+function drawCaption(ctx, it, L, c) {
+  const offX = ((c && c.capDX) || 0) * it.w, offY = ((c && c.capDY) || 0) * it.h;   // 十字キーでの微調整
+  const cx = it.spanX + it.spanW / 2 + offX;          // 結合時はグループ全体の中央
   const bx = cx - it.bw / 2;
-  const by = L.overlay ? it.y + it.h - it.w * 0.05 - it.bh : it.y + it.h + L.capGap;
+  const by = (L.overlay ? it.y + it.h - it.w * 0.05 - it.bh : it.y + it.h + L.capGap) + offY;
+  it.capRect = { x: bx, y: by, w: it.bw, h: it.bh };
   const op = clamp((S.capOpacity ?? 100) / 100, 0, 1);
   if (op > 0) { ctx.save(); ctx.globalAlpha = op; ctx.fillStyle = S.capBg; ctx.fillRect(bx, by, it.bw, it.bh); ctx.restore(); }
   ctx.font = fontStr(L.fs); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -527,8 +649,9 @@ function hexToRgba(hex, a) {
 }
 /* タイトル：写真の左上に、半透明の帯＋文字（キャプションと同じフォント・色）。
    どんな写真の上でも読めるよう、帯はキャプション背景色を72%の濃さで敷く */
-function drawTitle(ctx, text, x, y, w, fs) {
-  text = (text || '').replace(/\s+$/, ''); if (!text) return;
+function drawTitle(ctx, text, x, y, w, fs, h = w, dx = 0, dy = 0) {
+  text = (text || '').replace(/\s+$/, ''); if (!text) return null;
+  x += dx * w; y += dy * h;                           // 十字キーでの微調整（比率）
   const tfs = fs * 1.05, lh = tfs * 1.3, padX = tfs * 0.55, padY = tfs * 0.32, inset = Math.max(w * 0.03, tfs * 0.4);
   ctx.save();
   ctx.font = fontStr(tfs, true);
@@ -542,6 +665,7 @@ function drawTitle(ctx, text, x, y, w, fs) {
   ctx.fillStyle = S.capFg; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
   lines.forEach((l, j) => ctx.fillText(l, bx + padX, by + padY + lh * (j + 0.5)));
   ctx.restore();
+  return { x: bx, y: by, w: bw, h: bh };
 }
 function drawPlaceholder(ctx, it, i, loading) {
   ctx.fillStyle = loading ? '#e4e4ea' : '#f3f3f6'; ctx.fillRect(it.x, it.y, it.w, it.h); // スケルトン
@@ -553,28 +677,34 @@ function drawPlaceholder(ctx, it, i, loading) {
   ctx.font = `600 ${it.w * 0.07}px -apple-system,"Hiragino Sans",sans-serif`;
   ctx.fillText(loading ? '読み込み中…' : `＋ ${i + 1}`, it.x + it.w / 2, it.y + it.h / 2);
 }
-function render(canvas, forExport, scale = 1) {
+/* region を渡すと、その範囲（1マス分）だけを canvas いっぱいに描く（編集画面のプレビュー用。書き出しと同じ見た目） */
+function render(canvas, forExport, scale = 1, region = null) {
   const ctx = canvas.getContext('2d');
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   const L = computeLayout(ctx, S.outW);              // 座標は常に出力幅基準
-  const cw = Math.round(L.W * scale), ch = Math.round(L.H * scale);
-  if (canvas.width !== cw) canvas.width = cw;        // サイズ変更でctx状態はリセットされる
-  if (canvas.height !== ch) canvas.height = ch;
-  ctx.setTransform(scale, 0, 0, scale, 0, 0);        // プレビューは縮小して描くだけ
-  ctx.fillStyle = S.bg; ctx.fillRect(0, 0, L.W, L.H);
-  const dragging = !forExport && drag && drag.active ? drag.cell : null;
+  if (!region) {
+    const cw = Math.round(L.W * scale), ch = Math.round(L.H * scale);
+    if (canvas.width !== cw) canvas.width = cw;      // サイズ変更でctx状態はリセットされる
+    if (canvas.height !== ch) canvas.height = ch;
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);      // プレビューは縮小して描くだけ
+  } else ctx.setTransform(scale, 0, 0, scale, -region.x * scale, -region.y * scale);
+  ctx.fillStyle = S.bg; ctx.fillRect(region ? region.x : 0, region ? region.y : 0, region ? region.w : L.W, region ? region.h : L.H);
+  const dragging = !forExport && !region && drag && drag.active ? drag.cell : null;
+  const hit = it => !region || (it.x < region.x + region.w && it.x + it.w > region.x && it.y < region.y + region.h && it.y + it.h > region.y);
   L.items.forEach((it, i) => {
     const c = cells[i];
     if (c === dragging) {                              // 持ち上げ中のマスの元の場所
       ctx.fillStyle = '#d9d9e1'; ctx.fillRect(it.x, it.y, it.w, it.h);
       return;
     }
+    if (!hit(it)) return;
     if (c.img) drawCover(ctx, c.img, it.x, it.y, it.w, it.h, c);
+    else if (region) { ctx.fillStyle = '#ececf1'; ctx.fillRect(it.x, it.y, it.w, it.h); }
     else if (!forExport) drawPlaceholder(ctx, it, i, c.loading);
-    if (c.title) drawTitle(ctx, c.title, it.x, it.y, it.w, L.fs);
+    it.titleRect = c.title ? drawTitle(ctx, c.title, it.x, it.y, it.w, L.fs, it.h, c.titleDX || 0, c.titleDY || 0) : null;
   });
   // キャプションは全写真のあとに描く（2マスにまたがる黒帯が右の写真に隠れないように）
-  L.items.forEach((it, i) => { if (it.lines.length && cells[i] !== dragging) drawCaption(ctx, it, L); });
+  L.items.forEach((it, i) => { if (it.lines.length && cells[i] !== dragging) drawCaption(ctx, it, L, cells[i]); });
   if (dragging) drawFloating(ctx, L);
   return L;
 }
@@ -594,6 +724,7 @@ function schedule(editorOnly = false) {
       const want = Math.min(PREVIEW_MAX_PX, Math.ceil((preview.clientWidth || 400) * dpr));
       previewScale = Math.min(1, want / S.outW);
       lastLayout = render(preview, false, previewScale);
+      updateCountBadge();
     }
     if (editIndex >= 0) renderEditor();
   });
@@ -633,6 +764,7 @@ function startDrag() {
   const it = lastLayout.items[drag.index], p = toLayoutXY(drag.cx, drag.cy);
   drag.offX = p.x - it.x; drag.offY = p.y - it.y; drag.w = it.w; drag.h = it.h;
   drag.lift = 0; drag.t0 = performance.now();
+  document.body.classList.add('dragging');
   if (navigator.vibrate) try { navigator.vibrate(12); } catch (e) {}
   schedule(); dragLoop();
 }
@@ -647,6 +779,9 @@ preview.addEventListener('pointermove', e => {
 });
 // 持ち上げ中はページのスクロールを止める（iOSはtouchmoveのpreventDefaultが必要）
 preview.addEventListener('touchmove', e => { if (drag && drag.active) e.preventDefault(); }, { passive: false });
+document.addEventListener('touchmove', e => { if (drag && drag.active) e.preventDefault(); }, { passive: false, capture: true });
+/* 持ち上げを待っている間（長押し0.4秒）に指が10px以上動いたら、ドラッグはやめてスクロールに任せる。
+   プレビュー全体に touch-action:none を付けると、縦長のコラージュで下のマスまでスクロールできなくなるため付けない */
 preview.addEventListener('contextmenu', e => e.preventDefault());
 ['pointerup', 'pointercancel'].forEach(t => preview.addEventListener(t, e => {
   if (!drag || e.pointerId !== drag.id) return;
@@ -663,7 +798,7 @@ function moveToPointer() {
 }
 function dragLoop() {                                 // 画面の上端・下端に近づいたら自動スクロール
   if (!drag || !drag.active) return;
-  const edge = 90, bottomBar = 90, h = window.innerHeight;
+  const edge = 90, bottomBar = 0, h = window.innerHeight;
   let dy = 0;
   if (drag.cy < edge) dy = -Math.ceil((edge - drag.cy) / 6);
   else if (drag.cy > h - bottomBar - edge) dy = Math.ceil((drag.cy - (h - bottomBar - edge)) / 6);
@@ -671,7 +806,7 @@ function dragLoop() {                                 // 画面の上端・下�
   else if (drag.lift < 1) schedule();
   requestAnimationFrame(dragLoop);
 }
-function cancelDrag() { if (drag) clearTimeout(drag.timer); drag = null; }
+function cancelDrag() { if (drag) clearTimeout(drag.timer); drag = null; document.body.classList.remove('dragging'); }
 function endDrag() {
   const wasActive = drag && drag.active;
   cancelDrag();
@@ -691,10 +826,22 @@ function drawFloating(ctx, L) {
   ctx.shadowColor = 'transparent';
   if (c.img) drawCover(ctx, c.img, 0, 0, w, h, c);
   else { ctx.fillStyle = '#f3f3f6'; ctx.fillRect(0, 0, w, h); }
-  if (c.title) drawTitle(ctx, c.title, 0, 0, w, L.fs);
+  if (c.title) drawTitle(ctx, c.title, 0, 0, w, L.fs, h, c.titleDX || 0, c.titleDY || 0);
   ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.lineWidth = Math.max(3, w * 0.012); ctx.strokeRect(0, 0, w, h);
   ctx.restore();
 }
+
+/* ---------- 確認ダイアログ（消す操作の前に出す） ---------- */
+let confirmResolve = null;
+function askConfirm(msg, okText = '消す') {
+  $('#confirmMsg').textContent = msg; $('#confirmYes').textContent = okText;
+  $('#confirmBox').classList.add('open');
+  return new Promise(res => { confirmResolve = res; });
+}
+function closeConfirm(v) { $('#confirmBox').classList.remove('open'); if (confirmResolve) { confirmResolve(v); confirmResolve = null; } }
+$('#confirmYes').addEventListener('click', () => closeConfirm(true));
+$('#confirmNo').addEventListener('click', () => closeConfirm(false));
+$('#confirmBox').addEventListener('click', e => { if (e.target.id === 'confirmBox') closeConfirm(false); });
 
 /* ---------- シート ---------- */
 const backdrop = $('#backdrop');
@@ -764,14 +911,9 @@ function removeCellImage(c) {
 }
 
 /* ---------- まとめて追加 ---------- */
-const fileMulti = $('#fileMulti'), fileOne = $('#fileOne');
-$('#btnAddMulti').addEventListener('click', () => fileMulti.click());
-fileMulti.addEventListener('change', () => {
-  const files = [...fileMulti.files]; fileMulti.value = '';
-  addFilesFrom(0, files);
-});
+
 /* start番目のマスから後ろへ、空いているマスに順に写真を入れる（写真が入っているマスは上書きせず飛ばす）。
-   足りなければマス数を増やす。「まとめて追加」は start=0、編集画面の灰色の枠からは start=そのマス */
+   足りなければマス数を増やす。編集画面の灰色の枠（写真のないマス）から start=そのマス で呼ぶ */
 async function addFilesFrom(start, files) {
   if (!files.length || !ready) return;
   const myEpoch = epoch;
@@ -801,14 +943,22 @@ async function addFilesFrom(start, files) {
   if (cancelled) { toast('追加を中止しました'); return; }
   const skipped = files.length - targets.length;
   if (editIndex >= 0) fillEditor();                  // 編集中のマスに写真が入ったら表示を更新
-  toast(`${ok}枚を追加しました` + (ok < targets.length ? '（読めない画像あり）' : '') + (skipped ? `／上限で${skipped}枚は未追加` : ''));
+  toast(`${ok}枚を追加しました` + (ok < targets.length ? '（読めない画像あり）' : '') + (skipped ? `／マスは最大${MAX_CELLS}個のため${skipped}枚は追加できませんでした` : ''));
 }
 
 /* ---------- マス編集 ---------- */
-const ec = $('#editCanvas'), zoomRange = $('#zoomRange'), capInput = $('#capInput');
+const ec = $('#editCanvas'), capInput = $('#capInput');
 function openEditor(i) {
-  openSheet($('#sheetEdit'));
-  editIndex = i; syncSettingsUI(); fillEditor();
+  const pg = $('#sheetEdit');
+  if (!pg.classList.contains('open') && lastLayout && lastLayout.items[i]) {   // タップしたマスの画面上の位置を拡大の起点に
+    const r = preview.getBoundingClientRect(), it = lastLayout.items[i], k = r.width / lastLayout.W;
+    pg.style.setProperty('--ox', Math.round(r.left + (it.x + it.w / 2) * k) + 'px');
+    pg.style.setProperty('--oy', Math.round(r.top + (it.y + it.h / 2) * k) + 'px');
+  }
+  openSheet(pg);
+  panel.scrollTop = 0;
+  editIndex = i; syncSettingsUI();
+  requestAnimationFrame(() => fillEditor());   // ページの大きさが決まってからプレビュー枠を合わせる
 }
 function fillEditor() {
   const c = cells[editIndex];
@@ -820,19 +970,19 @@ function fillEditor() {
   $('#rowColsLabel').textContent = `この行（${row + 1}行目）の横の枚数`;
   $('#joinRight').checked = canJoin && !!c.joinRight; $('#joinRight').disabled = !canJoin;
   $('#rowBleed').checked = isBleedRow(row);
-  $('#capLabel').textContent = lead !== editIndex
-    ? `キャプション（マス${lead + 1}とまとめ中・共通の1つ）` : 'キャプション（改行・絵文字OK）';
+  $('#capLabel').textContent = lead !== editIndex ? `↑ マス${lead + 1}とまとめたキャプション（共通の1つ）` : '';
   capInput.value = cells[lead].caption; $('#titleInput').value = c.title || '';
-  zoomRange.value = c.zoom; $('#zoomVal').textContent = c.zoom.toFixed(2);
+  updateOffsetUI();
   $('#btnPrevCell').disabled = $('#btnSwapPrev').disabled = editIndex === 0;
   $('#btnNextCell').disabled = $('#btnSwapNext').disabled = editIndex >= S.count - 1;
-  $('#btnRemove').disabled = $('#btnReset').disabled = !c.img;
+  $('#btnRemove').disabled = !c.img;
   sizeEditor(); renderEditor();
 }
 function sizeEditor() {
   const dpr = Math.min(window.devicePixelRatio || 1, 3);
-  const availW = Math.min($('#sheetEdit').clientWidth - 32, 380);
-  const availH = window.innerHeight * 0.38;
+  const box = $('#editPreview');
+  const availW = Math.min(box.clientWidth - 20, 640);
+  const availH = Math.max(60, box.clientHeight - 20);
   // 編集枠は、そのマスの実際の縦横比（横1枚＝横長、横3枚＝縦長）に合わせる
   const L0 = computeLayout(ec.getContext('2d'), S.outW), it = editIndex >= 0 ? L0.items[editIndex] : null;
   const ratio = it ? it.h / it.w : S.hPerW;
@@ -844,30 +994,48 @@ function sizeEditor() {
 function renderEditor() {
   if (editIndex < 0) return;
   const c = cells[editIndex], ctx = ec.getContext('2d'), W = ec.width, H = ec.height;
-  ctx.fillStyle = '#eee'; ctx.fillRect(0, 0, W, H);
-  if (c.img) {
-    drawCover(ctx, c.img, 0, 0, W, H, c);
-    ctx.strokeStyle = 'rgba(255,255,255,.55)'; ctx.lineWidth = 1;   // 三分割線
-    ctx.beginPath();
-    for (const t of [1 / 3, 2 / 3]) { ctx.moveTo(W * t, 0); ctx.lineTo(W * t, H); ctx.moveTo(0, H * t); ctx.lineTo(W, H * t); }
+  const L0 = computeLayout(ctx, S.outW), it0 = L0.items[editIndex]; if (!it0) return;
+  const k = W / it0.w;
+  const L = render(ec, false, k, { x: it0.x, y: it0.y, w: it0.w, h: it0.h });   // このマスだけを書き出しと同じ描き方で
+  const it = L.items[editIndex];
+  ctx.setTransform(k, 0, 0, k, -it.x * k, -it.y * k);
+  if (c.img && ptrs.size) {                           // 写真を動かしている間だけ三分割線
+    ctx.strokeStyle = 'rgba(255,255,255,.55)'; ctx.lineWidth = 1 / k; ctx.beginPath();
+    for (const t of [1 / 3, 2 / 3]) { ctx.moveTo(it.x + it.w * t, it.y); ctx.lineTo(it.x + it.w * t, it.y + it.h); ctx.moveTo(it.x, it.y + it.h * t); ctx.lineTo(it.x + it.w, it.y + it.h * t); }
     ctx.stroke();
-  } else {
-    ctx.fillStyle = '#999'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.font = `600 ${W * 0.05}px -apple-system,"Hiragino Sans",sans-serif`;
-    ctx.fillText(c.loading ? '読み込み中…' : 'タップして写真を追加', W / 2, H / 2);
   }
-  if (c.title && lastLayout && lastLayout.items[editIndex]) {   // 書き出しと同じ比率でタイトルを重ねる
-    const k = W / lastLayout.items[editIndex].w;
-    drawTitle(ctx, c.title, 0, 0, W, lastLayout.fs * k);
+  // 十字キーで動かす対象を点線で囲む
+  const rect = textTarget === 'cap' ? (L.items[leaderOf(editIndex)] || {}).capRect : it.titleRect;
+  const hasText = textTarget === 'cap' ? !!cells[leaderOf(editIndex)].caption.trim() : !!(c.title || '').trim();
+  if (rect && hasText) {
+    const p = 4 / k;
+    ctx.lineWidth = 2 / k; ctx.setLineDash([6 / k, 4 / k]);
+    ctx.strokeStyle = '#000'; ctx.strokeRect(rect.x - p, rect.y - p, rect.w + p * 2, rect.h + p * 2);
+    ctx.lineDashOffset = 5 / k; ctx.strokeStyle = '#fff'; ctx.strokeRect(rect.x - p, rect.y - p, rect.w + p * 2, rect.h + p * 2);
+    ctx.setLineDash([]); ctx.lineDashOffset = 0;
+  }
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  if (!c.img) {
+    ctx.fillStyle = '#8a8a96'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = `600 ${W * 0.05}px -apple-system,"Hiragino Sans",sans-serif`;
+    ctx.fillText(c.loading ? '読み込み中…' : 'タップして写真を追加（複数可）', W / 2, H / 2);
   }
 }
 // ドラッグ＆ピンチ
 const ptrs = new Map();
-ec.addEventListener('pointerdown', e => { ec.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY }); });
+/* ダブルタップ判定：1本指・移動8px未満・0.3秒未満の「タップ」が、0.35秒以内・30px以内で2回続いたら写真の位置リセット。
+   ドラッグやピンチ（指2本／動いた）はタップに数えないので、通常の位置調整を邪魔しない */
+let tapG = null, lastTap = null;
+ec.addEventListener('pointerdown', e => {
+  ec.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (ptrs.size === 1) tapG = { x: e.clientX, y: e.clientY, t: performance.now(), moved: 0, multi: false };
+  else if (tapG) tapG.multi = true;
+});
 ec.addEventListener('pointermove', e => {
   if (!ptrs.has(e.pointerId) || editIndex < 0) return;
   const c = cells[editIndex]; const prev = ptrs.get(e.pointerId);
   ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (tapG) tapG.moved = Math.max(tapG.moved, Math.hypot(e.clientX - tapG.x, e.clientY - tapG.y));
   if (!c.img) return;
   const r = ec.getBoundingClientRect();
   if (ptrs.size === 1) {
@@ -877,27 +1045,82 @@ ec.addEventListener('pointermove', e => {
     const d0 = Math.hypot(prev.x - other.x, prev.y - other.y), d1 = Math.hypot(e.clientX - other.x, e.clientY - other.y);
     if (d0 > 0) c.zoom = clamp(c.zoom * d1 / d0, 1, 6);
     c.panX += (e.clientX - prev.x) / 2 / r.width; c.panY += (e.clientY - prev.y) / 2 / r.height;
-    zoomRange.value = c.zoom; $('#zoomVal').textContent = c.zoom.toFixed(2);
   }
   schedule(true);
 });
 ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(t => ec.addEventListener(t, e => {
+  if (t === 'pointerup' && ptrs.size === 1 && tapG && !tapG.multi && tapG.moved < 8 && performance.now() - tapG.t < 300) {
+    const now = performance.now(), c = editIndex >= 0 ? cells[editIndex] : null;
+    if (lastTap && now - lastTap.t < 350 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 30 && c && c.img) {
+      c.zoom = 1; c.panX = 0; c.panY = 0; lastTap = null;
+      toast('写真の位置を元に戻しました'); schedule();
+    } else lastTap = { t: now, x: e.clientX, y: e.clientY };
+  } else if (t === 'pointerup' && ptrs.size === 1) lastTap = null;   // ドラッグ・ピンチの後は数え直し
+  if (ptrs.size <= 1) schedule(true);                 // 三分割線を消す
   if (ptrs.delete(e.pointerId) && ptrs.size === 0) schedule();      // 指を離したらプレビューも更新
 }));
 ec.addEventListener('wheel', e => {
   if (editIndex < 0 || !cells[editIndex].img) return; e.preventDefault();
   const c = cells[editIndex]; c.zoom = clamp(c.zoom * Math.exp(-e.deltaY * 0.002), 1, 6);
-  zoomRange.value = c.zoom; $('#zoomVal').textContent = c.zoom.toFixed(2); schedule();
+  schedule();
 }, { passive: false });
 document.addEventListener('gesturestart', e => { if (e.target === ec) e.preventDefault(); });
 
-zoomRange.addEventListener('input', () => {
-  if (editIndex < 0) return; cells[editIndex].zoom = +zoomRange.value;
-  $('#zoomVal').textContent = (+zoomRange.value).toFixed(2); schedule(true);
+capInput.addEventListener('input', () => { if (editIndex >= 0) { cells[leaderOf(editIndex)].caption = capInput.value; updateOffsetUI(); schedule(); } });
+$('#titleInput').addEventListener('input', e => { if (editIndex >= 0) { cells[editIndex].title = e.target.value; updateOffsetUI(); schedule(); } });
+/* ---------- 文字の位置（十字キー） ----------
+   位置ずれは「マスの幅・高さに対する比率」で保存（プレビュー・編集画面・高解像度・分割書き出しで同じ相対位置）。
+   1回で1%、長押しは0.38秒後から0.07秒ごとに連続移動。範囲は±30% */
+let textTarget = 'cap';
+const NUDGE = 0.01, NUDGE_MAX = 0.3;
+const tKeys = () => textTarget === 'cap' ? ['capDX', 'capDY'] : ['titleDX', 'titleDY'];
+const tCell = () => textTarget === 'cap' ? cells[leaderOf(editIndex)] : cells[editIndex];
+function updateOffsetUI() {
+  if (editIndex < 0) return;
+  const c = tCell(), [kx, ky] = tKeys(), f = v => { const n = Math.round((v || 0) * 100); return (n > 0 ? '+' : '') + n; };
+  $('#offsetVal').innerHTML = `<i>${textTarget === 'cap' ? 'キャプション' : 'タイトル'}：</i>X:${f(c[kx])} / Y:${f(c[ky])}`;   // 対象名＋数値（固定文字列と数値のみ）
+  document.querySelectorAll('#textTargetSeg button').forEach(b => b.classList.toggle('on', b.dataset.t === textTarget));
+  const empty = textTarget === 'cap' ? !c.caption.trim() : !(c.title || '').trim();
+  const lead = leaderOf(editIndex);
+  $('#offsetNote').textContent = empty ? `※${textTarget === 'cap' ? 'キャプション' : 'タイトル'}が未入力です（上の入力欄へ）`
+    : (textTarget === 'cap' && lead !== editIndex ? `マス${lead + 1}とまとめたキャプションを動かします` : '1回で1%、長押しで連続移動');
+}
+function nudge(dx, dy) {
+  if (editIndex < 0) return;
+  const c = tCell(), [kx, ky] = tKeys();
+  c[kx] = clamp(Math.round(((c[kx] || 0) + dx * NUDGE) * 1000) / 1000, -NUDGE_MAX, NUDGE_MAX);
+  c[ky] = clamp(Math.round(((c[ky] || 0) + dy * NUDGE) * 1000) / 1000, -NUDGE_MAX, NUDGE_MAX);
+  updateOffsetUI(); schedule();
+}
+let nudgeT = 0, nudgeIv = 0;
+let nudgeSafety = 0;
+function stopNudge() { clearTimeout(nudgeT); clearInterval(nudgeIv); clearTimeout(nudgeSafety); nudgeT = nudgeIv = nudgeSafety = 0; }
+document.querySelectorAll('#dpad button[data-dx]').forEach(b => {
+  const dx = +b.dataset.dx, dy = +b.dataset.dy;
+  b.addEventListener('pointerdown', e => {
+    e.preventDefault(); stopNudge();
+    try { b.setPointerCapture(e.pointerId); } catch (err) {}
+    nudge(dx, dy);
+    nudgeT = setTimeout(() => { nudgeIv = setInterval(() => nudge(dx, dy), 70); }, 380);
+    nudgeSafety = setTimeout(stopNudge, 3000);         // 安全装置：指を離した合図を取りこぼしても3秒で必ず止める
+  });
+  ['pointerup', 'pointercancel', 'pointerleave', 'lostpointercapture'].forEach(t => b.addEventListener(t, stopNudge));
+  b.addEventListener('click', e => e.preventDefault());
 });
-zoomRange.addEventListener('change', () => schedule());
-capInput.addEventListener('input', () => { if (editIndex >= 0) { cells[leaderOf(editIndex)].caption = capInput.value; schedule(); } });
-$('#titleInput').addEventListener('input', e => { if (editIndex >= 0) { cells[editIndex].title = e.target.value; schedule(); } });
+window.addEventListener('blur', stopNudge);
+['pointerup', 'pointercancel', 'touchend', 'touchcancel'].forEach(t => document.addEventListener(t, stopNudge, true));   // ボタンの外で離しても止める
+$('#dpad').addEventListener('contextmenu', e => e.preventDefault());
+$('#dpad').addEventListener('touchstart', e => { if (e.target.closest('button')) e.preventDefault(); }, { passive: false });   // iOSの長押しメニュー・ダブルタップ拡大を止める
+document.addEventListener('visibilitychange', stopNudge);
+$('#dpadReset').addEventListener('pointerdown', e => {   // 選択中の対象だけ元の位置へ（タッチの既定動作を止めているので pointerdown で）
+  e.preventDefault();
+  if (editIndex < 0) return;
+  const c = tCell(), [kx, ky] = tKeys(); c[kx] = 0; c[ky] = 0;
+  updateOffsetUI(); schedule();
+});
+document.querySelectorAll('#textTargetSeg button').forEach(b => b.addEventListener('click', () => {
+  textTarget = b.dataset.t; updateOffsetUI(); schedule(true);
+}));
 $('#joinRight').addEventListener('change', e => {
   if (editIndex < 0) return;
   const P = placeCells(), c = cells[editIndex], ri = rightOf(P, editIndex), next = ri !== undefined ? cells[ri] : null;
@@ -920,7 +1143,6 @@ $('#rowBleed').addEventListener('change', e => {
   const arr = [...(S.bleedRows || [])]; arr[r] = e.target.checked; S.bleedRows = arr; // DEFを書き換えないようコピー
   schedule();
 });
-$('#btnPick').addEventListener('click', () => fileOne.click());
 // 写真が無いマスは、編集プレビューのグレーの四角をタップしても写真を選べる（写真がある時はドラッグ操作を優先）
 // 写真が無いマスは、編集プレビューのグレーの四角をタップして写真を選べる（複数可：1枚目はこのマス、残りは後ろの空きマスへ順に）
 const fileFill = $('#fileFill');
@@ -963,15 +1185,11 @@ fileInsert.addEventListener('change', async () => {
   schedule();
   toast(`マス${p + 1}の位置に${ok}枚挿入しました` + (files.length > use.length ? `（上限のため${files.length - use.length}枚は未追加）` : ''));
 });
-fileOne.addEventListener('change', async () => {
-  const f = fileOne.files[0]; fileOne.value = '';
-  if (!f || editIndex < 0) return;
-  const c = cells[editIndex];
-  try { await setCellImage(c, f); } catch (e) { toast('この画像は読み込めませんでした'); }
-  if (editIndex >= 0 && cells[editIndex] === c) fillEditor();
+$('#btnRemove').addEventListener('click', async () => {
+  if (editIndex < 0) return; const i = editIndex;
+  if (!await askConfirm(`マス${i + 1}の写真を外します。\n（タイトル・キャプションは残ります）`, '外す')) return;
+  removeCellImage(cells[i]); if (editIndex === i) fillEditor(); schedule();
 });
-$('#btnRemove').addEventListener('click', () => { removeCellImage(cells[editIndex]); fillEditor(); schedule(); });
-$('#btnReset').addEventListener('click', () => { const c = cells[editIndex]; c.zoom = 1; c.panX = c.panY = 0; fillEditor(); schedule(); });
 $('#btnPrevCell').addEventListener('click', () => { if (editIndex > 0) { editIndex--; fillEditor(); } });
 $('#btnNextCell').addEventListener('click', () => { if (editIndex < S.count - 1) { editIndex++; fillEditor(); } });
 function swap(d) {
@@ -1007,7 +1225,11 @@ function deleteCell(i) {
   $('#snack').classList.add('show');
   clearTimeout(snackT); snackT = setTimeout(() => { $('#snack').classList.remove('show'); finalizeDelete(); }, 5000);
 }
-$('#btnDeleteCell').addEventListener('click', () => deleteCell(editIndex));
+$('#btnDeleteCell').addEventListener('click', async () => {
+  if (editIndex < 0) return; const i = editIndex;
+  if (!await askConfirm(`マス${i + 1}を削除します。\n後ろのマスが前に詰まります。\n（削除後5秒間は「元に戻す」で戻せます）`, '削除する')) return;
+  deleteCell(i);
+});
 $('#snackUndo').addEventListener('click', () => {
   if (!undoStash) return;
   const { cell, index, prev, prevJoin, oldCount } = undoStash; undoStash = null;
@@ -1021,6 +1243,7 @@ $('#snackUndo').addEventListener('click', () => {
 });
 $('#btnSwapNext').addEventListener('click', () => swap(1));
 $('#btnEditDone').addEventListener('click', closeSheets);
+const panel = $('#editPanel');
 
 /* ---------- レイアウト設定 ---------- */
 // フォント選択肢を生成
@@ -1028,12 +1251,27 @@ $('#btnEditDone').addEventListener('click', closeSheets);
   const sel = $('#fontSelect');
   sel.innerHTML = FONT_LIST.map(([g, list]) => `<optgroup label="${g}">` +
     list.map(([id, label]) => `<option value="${id}">${label}</option>`).join('') + '</optgroup>').join('');
-  const upd = () => { const sm = $('#fontSample'); sm.style.fontFamily = fontCss(sel.value || S.font); sm.style.fontWeight = $('[data-key=bold]').checked ? 700 : 400; };
+  // 見本：フォント・文字サイズ（はみ出さないよう上限あり）・太字・文字色・背景色×濃さ。薄い時は書き出しと同じく縁取り
+  const upd = () => {
+    const sm = $('#fontSample'); if (!sm) return;
+    const op = clamp((S.capOpacity ?? 100) / 100, 0, 1), halo = clamp((0.85 - op) / 0.85, 0, 1);
+    sm.style.fontFamily = fontCss(S.font);
+    sm.style.fontWeight = S.bold ? 700 : 400;
+    let fpx = Math.round(clamp(S.fontScale * 0.95, 14, 26));
+    sm.style.fontSize = fpx + 'px';
+    while (sm.clientWidth > 0 && sm.scrollWidth > sm.clientWidth && fpx > 11) sm.style.fontSize = (--fpx) + 'px';   // 枠からはみ出さない大きさまで下げる
+    sm.style.color = S.capFg;
+    sm.style.background = hexToRgba(S.capBg, op);
+    const hc = hexToRgba(S.capBg, 0.35 + 0.55 * halo), hs = hexToRgba(S.capBg, 0.6 * halo);
+    sm.style.textShadow = halo > 0
+      ? `1.5px 0 1px ${hc},-1.5px 0 1px ${hc},0 1.5px 1px ${hc},0 -1.5px 1px ${hc},1px 1px 1px ${hc},-1px 1px 1px ${hc},1px -1px 1px ${hc},-1px -1px 1px ${hc},0 1px 6px ${hs}`
+      : 'none';
+  };
   sel.addEventListener('change', upd); document.addEventListener('change', e => { if (e.target.dataset && e.target.dataset.key === 'bold') upd(); });
   window._updFontSample = upd;
 })();
 function syncSettingsUI() {
-  document.querySelectorAll('#layoutPanel [data-key]').forEach(el => {
+  document.querySelectorAll('[data-key]').forEach(el => {
     const v = S[el.dataset.key];
     if (el.type === 'checkbox') el.checked = !!v;
     else if (el.tagName === 'SELECT') {
@@ -1042,17 +1280,18 @@ function syncSettingsUI() {
     } else el.value = v;
   });
   document.querySelectorAll('[data-show]').forEach(el => el.textContent = S[el.dataset.show]);
-  $('#countOut').textContent = S.count;
+  updateCountBadge();
   if (window._updFontSample) window._updFontSample();
 }
-document.querySelectorAll('#layoutPanel [data-key]').forEach(el => {
+document.querySelectorAll('[data-key]').forEach(el => {
   el.addEventListener(el.type === 'range' ? 'input' : 'change', () => {
     const t = el.dataset.type;
     S[el.dataset.key] = t === 'int' ? parseInt(el.value, 10) : t === 'float' ? parseFloat(el.value) : t === 'bool' ? el.checked : el.value;
     document.querySelectorAll(`[data-show="${el.dataset.key}"]`).forEach(s => s.textContent = S[el.dataset.key]);
+    if (window._updFontSample) window._updFontSample();   // 見本も同時に更新
     refreshEditor(); schedule();
   });
-  if (el.type === 'color') el.addEventListener('input', () => { S[el.dataset.key] = el.value; schedule(); });
+  if (el.type === 'color') el.addEventListener('input', () => { S[el.dataset.key] = el.value; if (window._updFontSample) window._updFontSample(); schedule(); });
 });
 // マス数・列数・比率などが変わったら、編集中のマスの情報を出し直す（マスが減って範囲外になったら最後のマスへ）
 function refreshEditor() {
@@ -1060,18 +1299,42 @@ function refreshEditor() {
   if (editIndex >= S.count) editIndex = S.count - 1;
   fillEditor();
 }
-$('#countMinus').addEventListener('click', () => { S.count = Math.max(1, S.count - 1); syncSettingsUI(); refreshEditor(); schedule(); });
-$('#countPlus').addEventListener('click', () => { S.count = Math.min(MAX_CELLS, S.count + 1); ensureCells(S.count); syncSettingsUI(); refreshEditor(); schedule(); });
-$('#btnResetLayout').addEventListener('click', () => { const n = S.count; S = { ...DEF, count: n }; syncSettingsUI(); refreshEditor(); schedule(); });
-let clearArmT = 0;
-$('#btnClearAll').addEventListener('click', async e => {
-  const btn = e.currentTarget;
-  if (!btn.dataset.armed) {            // 1回目：確認状態にする（confirm()は埋め込み表示で使えないため）
-    btn.dataset.armed = '1'; btn.textContent = 'もう一度押すと全消去';
-    clearTimeout(clearArmT); clearArmT = setTimeout(() => { delete btn.dataset.armed; btn.textContent = 'すべてクリア'; }, 3000);
+// 右上のマス数表示（マス数の表示はここだけ）。マス数が変わる全ての操作の後に呼ばれる描画処理からも更新する
+function updateCountBadge() {
+  const b = $('#countBadge'); if (b && b.textContent !== S.count + 'マス') b.textContent = S.count + 'マス';
+  const m = $('#cellMinus'), p = $('#cellPlus');
+  if (m) m.disabled = S.count <= 1;                   // 下限1マス
+  if (p) p.disabled = S.count >= MAX_CELLS;          // 上限24マス
+}
+/* ＋：最後に空のマスを1つ追加（裏に残っている古いマスを表に出さないよう、新しい空マスを差し込む） */
+$('#cellPlus').addEventListener('click', () => {
+  if (!ready || S.count >= MAX_CELLS) return;
+  cells.splice(S.count, 0, newCell()); S.count++;
+  syncSettingsUI(); schedule();
+});
+/* −：最後のマスを1つ減らす。空（写真・文字なし）なら確認なしで消す。何か入っていれば確認を出し、消した後5秒は「元に戻す」 */
+$('#cellMinus').addEventListener('click', async () => {
+  if (!ready || S.count <= 1) return;
+  const i = S.count - 1, c = cells[i];
+  const empty = !c.img && !c.loading && !(c.caption || '').trim() && !(c.title || '').trim();
+  if (empty) {
+    const li = leftOf(placeCells(), i);
+    if (li !== undefined && cells[li].joinRight) cells[li].joinRight = false;   // 左のマスとの結合を解除
+    cells.splice(i, 1); S.count--; ensureCells(S.count);
+    syncSettingsUI(); schedule();
     return;
   }
-  delete btn.dataset.armed; btn.textContent = 'すべてクリア'; clearTimeout(clearArmT);
+  if (!await askConfirm(`最後のマス（マス${i + 1}）には写真や文字が入っています。\n削除しますか？（5秒間は「元に戻す」で戻せます）`, '削除する')) return;
+  deleteCell(i);
+});
+$('#mainSettings').addEventListener('toggle', () => { if ($('#mainSettings').open) syncSettingsUI(); });
+const LAYOUT_KEYS = ['cols', 'hPerW', 'capMode', 'margin', 'gap', 'bg', 'outW', 'bleedRows', 'rowCols'];
+$('#btnResetLayout').addEventListener('click', () => {
+  const next = { ...S }; LAYOUT_KEYS.forEach(k => { next[k] = Array.isArray(DEF[k]) ? [] : DEF[k]; }); S = next;   // マス数・文字の設定はそのまま
+  syncSettingsUI(); refreshEditor(); schedule(); toast('レイアウトを初期値に戻しました（マス数・文字の設定はそのまま）');
+});
+$('#btnClearAll').addEventListener('click', async () => {
+  if (!await askConfirm('写真・タイトル・キャプション・レイアウトをすべて消します。\nこの操作は元に戻せません。', 'すべて消す')) return;
   epoch++;                                         // 進行中の読み込みをすべて無効化
   cells.forEach(c => releaseImg(c.img));
   cells = []; S = { ...DEF }; ensureCells(S.count);
@@ -1146,7 +1409,7 @@ function renderOutputs() {
       <figcaption><span>${n > 1 ? `${k + 1} / ${n}枚目（${o.rows[0] + 1}〜${o.rows[1] + 1}行目）` : ''} ${o.w}×${o.h}px</span>
       ${n > 1 && canShareFiles([o.file]) ? `<button class="btn small" data-share="${k}">この1枚を共有</button>` : ''}</figcaption></figure>`).join('');
   const total = outs.reduce((t, o) => t + o.blob.size, 0);
-  $('#exportInfo').textContent = (n > 1 ? `${n}枚に分割` : '1枚') + ` ／ 合計 ${(total / 1024 / 1024).toFixed(1)}MB`
+  $('#exportInfo').textContent = (n > 1 ? `全${n}枚を生成しました（下に1/${n}枚目から順に表示）` : '1枚の画像を生成しました') + ` ／ 合計 ${(total / 1024 / 1024).toFixed(1)}MB`
     + (EXP.fontOk ? '' : ' ／ ※指定フォントを読み込めず代替フォントで描画');
   const all = outs.map(o => o.file);
   $('#btnShare').textContent = n > 1 ? `${n}枚まとめて共有 / 写真に保存` : '共有 / 写真に保存';
@@ -1251,7 +1514,8 @@ let saveT;
 function saveState() {
   clearTimeout(saveT);
   saveT = setTimeout(() => {
-    idbSet('state', { v: 2, uid, S, cells: cells.map(c => ({ imgId: c.imgId, zoom: c.zoom, panX: c.panX, panY: c.panY, caption: c.caption, title: c.title || '', joinRight: !!c.joinRight })) })
+    idbSet('state', { v: 2, uid, S, cells: cells.map(c => ({ imgId: c.imgId, zoom: c.zoom, panX: c.panX, panY: c.panY, caption: c.caption, title: c.title || '', joinRight: !!c.joinRight,
+      capDX: c.capDX || 0, capDY: c.capDY || 0, titleDX: c.titleDX || 0, titleDY: c.titleDY || 0 })) })
       .catch(e => console.warn('save failed', e));
   }, 500);
 }
@@ -1263,8 +1527,9 @@ async function restore() {
     if (saved.ratio != null && saved.hPerW == null) { saved.hPerW = saved.ratio; } delete saved.ratio; delete saved.bigColor; // 旧キー移行・廃止項目の削除
     if ((st.v || 1) < 2) { saved.margin = 0; saved.gap = 0; }
     if (!FONTS[saved.font]) saved.font = 'gothic';   // v2で初期余白を0に変更
-    S = { ...DEF, ...saved }; uid = Math.max(uid, st.uid || 0);
-    cells = [];
+    // 写真の読み込み中に画面が描かれても食い違わないよう、全部そろえてから S と cells を一度に入れ替える
+    const nextS = { ...DEF, ...saved }, next = [];
+    uid = Math.max(uid, st.uid || 0);
     for (const sc of st.cells) {
       const c = { ...newCell(), ...sc, img: null }; delete c.bigText; // 廃止項目
       if (typeof c.title !== 'string') c.title = '';
@@ -1272,14 +1537,15 @@ async function restore() {
         const b = await idbGet('img:' + sc.imgId);
         if (b) { try { c.img = await blobToImg(b); } catch (e) { c.imgId = null; } } else c.imgId = null;
       }
-      cells.push(c);
+      next.push(c);
     }
+    S = nextS; cells = next; ensureCells(S.count);
   } catch (e) { console.warn('restore failed', e); }
 }
 
 /* ---------- 起動 ---------- */
 (async () => {
-  const lockBtns = ['#btnExport', '#btnAddMulti'].map(q => $(q));
+  const lockBtns = ['#btnExport'].map(q => $(q));
   lockBtns.forEach(b => b.disabled = true);      // 復元が終わるまで操作させない（復元中の追加が上書きされるのを防ぐ）
   ensureCells(S.count); schedule();
   await restore();
@@ -1291,10 +1557,10 @@ async function restore() {
 window.addEventListener('resize', () => { setVVH(); if (editIndex >= 0) sizeEditor(); schedule(); });
 /* 入力欄にフォーカスしたら、キーボードが出終わるのを待ってから、その欄がシートの見える範囲に入るようシート内をスクロール */
 function keepFieldVisible(el) {
-  const sh = el && el.closest && el.closest('.sheet.open'); if (!sh) return;
-  const head = sh.querySelector('.sheet-head');
+  const sh = el && el.closest && (el.closest('.edit-panel') || el.closest('.sheet.open')); if (!sh) return;
+  const head = sh.classList.contains('edit-panel') ? sh.querySelector('.jump') : sh.querySelector('.sheet-head');
   const sr = sh.getBoundingClientRect(), r = el.getBoundingClientRect();
-  const visTop = sr.top + (head ? head.offsetHeight : 0) + 36;   // 欄の見出し（「タイトル」など）も見えるように
+  const visTop = sr.top + (head ? head.offsetHeight : 0) + 30;   // 欄の見出し（「タイトル」など）も見えるように
   const visBottom = Math.min(sr.bottom, window.visualViewport ? window.visualViewport.height : window.innerHeight) - 12;
   const want = Math.min(r.height, visBottom - visTop);                // 欄が高すぎる時は上側を優先
   if (r.top < visTop) sh.scrollTop -= (visTop - r.top);
