@@ -72,6 +72,8 @@ input[type=color]{width:100%;height:42px;border:1px solid var(--line);border-rad
 .stepper output{min-width:3em;text-align:center;font-weight:700;font-size:18px}
 .font-sample{margin-top:8px;padding:12px;border-radius:10px;background:#000;color:#fff;font-size:20px;text-align:center;line-height:1.4}
 .layout-head{margin:26px -16px 0;padding:12px 16px 4px;border-top:8px solid #f2f2f5;font-weight:700;font-size:15px}
+.seg{display:flex;gap:6px}.seg .btn{flex:1;padding:11px 4px}
+.seg .btn.on{background:var(--accent);color:#fff;border-color:var(--accent)}
 .check{display:flex;align-items:center;gap:8px;font-size:15px;margin-top:14px}
 .check input{width:20px;height:20px}
 
@@ -134,6 +136,12 @@ input[type=color]{width:100%;height:42px;border:1px solid var(--line);border-rad
     <button class="btn small danger" id="btnRemove">写真を外す</button>
   </div>
   <label class="check"><input type="checkbox" id="joinRight"> 右のマスとキャプションを1つにまとめる</label>
+  <label class="f" id="rowColsLabel">この行の横の枚数</label>
+  <div class="seg" id="rowColsSeg">
+    <button class="btn small" data-n="1">横1枚（全幅）</button>
+    <button class="btn small" data-n="2">横2枚</button>
+    <button class="btn small" data-n="3">横3枚</button>
+  </div>
   <label class="check"><input type="checkbox" id="rowBleed"> この行をすき間なし（端までぴったり）にする</label>
   <label class="f">タイトル（写真の左上に表示）</label>
   <textarea id="titleInput" rows="2" style="min-height:64px"></textarea>
@@ -157,8 +165,8 @@ input[type=color]{width:100%;height:42px;border:1px solid var(--line);border-rad
   </div>
 
   <div class="grid2">
-    <div><label class="f">列数</label>
-      <select data-key="cols" data-type="int"><option value="1">1列</option><option value="2">2列</option><option value="3">3列</option></select></div>
+    <div><label class="f">横の枚数（標準）</label>
+      <select data-key="cols" data-type="int"><option value="1">横1枚</option><option value="2">横2枚</option><option value="3">横3枚</option></select></div>
     <div><label class="f">写真の比率（横:縦）</label>
       <!-- value は hPerW = 縦÷横。例）横4:縦5 → 5/4 = 1.25 -->
       <select data-key="hPerW" data-type="float">
@@ -285,7 +293,7 @@ for (const [, list] of FONT_LIST) for (const [id, label, web, css] of list)
 const fontCss = id => `${(FONTS[id] || FONTS.gothic).css},${EMOJI}`;
 // hPerW = 写真の縦÷横（1=正方形, 1.25=横4:縦5, 0.75=横4:縦3）
 const DEF = { count: 8, cols: 2, hPerW: 1, capMode: 'overlay', font: 'gothic', fontScale: 22, bold: false,
-  margin: 0, gap: 0, /* 初期状態は写真をすき間なく並べる */ bleedRows: [], bg: '#ffffff', capBg: '#000000', capFg: '#ffffff', outW: 1080 };
+  margin: 0, gap: 0, /* 初期状態は写真をすき間なく並べる */ bleedRows: [], rowCols: [], bg: '#ffffff', capBg: '#000000', capFg: '#ffffff', outW: 1080 };
 let S = { ...DEF };
 let cells = [];
 let uid = Date.now();
@@ -369,28 +377,47 @@ function setFontStatus(msg) { const el = $('#fontStatus'); if (el) el.textConten
    キャプション結合：cells[i].joinRight が true なら右隣（同じ行）とキャプションを1つにまとめる。
    まとめたグループの先頭マス（leader）のキャプションを、グループ全体の中央に1つだけ描く */
 const isBleedRow = r => !!(S.bleedRows && S.bleedRows[r]);
-function leaderOf(i) { while (i % S.cols > 0 && cells[i - 1] && cells[i - 1].joinRight) i--; return i; }
+/* 行ごとの横の枚数（1〜3枚）。未設定の行は「横の枚数（標準）」に従う。
+   マスは配列の順に、上の行から各行の枚数ずつ詰めて並べる（写真・キャプションは並び替わるだけで消えない） */
+const rowColsOf = r => clamp((S.rowCols && S.rowCols[r]) || S.cols || 2, 1, 3);
+function placeCells() {
+  const n = S.count, items = [];
+  let r = 0, c = 0;
+  for (let i = 0; i < n; i++) {
+    const rc = rowColsOf(r);
+    items[i] = { row: r, col: c, rc };
+    if (++c >= rc) { r++; c = 0; }
+  }
+  return { items, rows: n ? items[n - 1].row + 1 : 0 };
+}
+const sameRow = (P, a, b) => P.items[a] && P.items[b] && P.items[a].row === P.items[b].row;
+const rightOf = (P, i) => sameRow(P, i, i + 1) ? i + 1 : undefined;
+const leftOf = (P, i) => (i > 0 && sameRow(P, i, i - 1)) ? i - 1 : undefined;
+// キャプション結合の先頭マス：左隣（同じ行）が「右とまとめる」なら左へたどる
+function leaderOf(i, P = placeCells()) {
+  for (;;) { const l = leftOf(P, i); if (l === undefined || !cells[l].joinRight) return i; i = l; }
+}
 function computeLayout(ctx, W) {
-  const k = W / 1080, M = S.margin * k, G = S.gap * k, cols = S.cols, n = S.count;
+  const k = W / 1080, M = S.margin * k, G = S.gap * k, n = S.count;
   const fs = S.fontScale * W / 1000, lh = fs * 1.4, padX = fs * 0.7, padY = fs * 0.5, capGap = fs * 0.5;
   const overlay = S.capMode === 'overlay';
-  const rows = Math.ceil(n / cols);
-  const items = [];
+  const P = placeCells(), rows = P.rows, items = [];
   // 1) 横方向の位置とサイズ
-  for (let r = 0; r < rows; r++) {
-    const bleed = isBleedRow(r), mx = bleed ? 0 : M, g = bleed ? 0 : G;
-    const cw = (W - 2 * mx - (cols - 1) * g) / cols, ph = cw * S.hPerW;
-    for (let c = 0; c < cols; c++) {
-      const i = r * cols + c; if (i >= n) break;
-      items[i] = { x: mx + c * (cw + g), w: cw, h: ph, row: r, lines: [], bw: 0, bh: 0, lead: i };
-    }
+  //    行の高さは「横2枚のときのマスの高さ」で全行共通。横1枚は全幅の横長、横3枚は3等分の縦長になる
+  for (let i = 0; i < n; i++) {
+    const { row, col, rc } = P.items[i];
+    const bleed = isBleedRow(row), mx = bleed ? 0 : M, g = bleed ? 0 : G;
+    const base = (W - 2 * mx - g) / 2;                 // 横2枚のときのマス幅（基準）
+    const cw = (W - 2 * mx - (rc - 1) * g) / rc;
+    items[i] = { x: mx + col * (cw + g), w: cw, h: base * S.hPerW, row, lines: [], bw: 0, bh: 0, lead: i };
   }
   // 2) キャプション（結合グループ単位で折り返し）
   ctx.font = fontStr(fs);
   for (let i = 0; i < n; i++) {
-    if (leaderOf(i) !== i) { items[i].lead = leaderOf(i); continue; }
+    const ld = leaderOf(i, P);
+    if (ld !== i) { items[i].lead = ld; continue; }
     let last = i;
-    while (last % cols < cols - 1 && last + 1 < n && cells[last].joinRight) last++;
+    while (cells[last].joinRight && rightOf(P, last) !== undefined) last = rightOf(P, last);
     const it = items[i], spanX = it.x, spanW = items[last].x + items[last].w - it.x;
     Object.assign(it, { spanX, spanW, span: last - i + 1 });
     const cap = cells[i].caption.replace(/\s+$/, '');
@@ -407,10 +434,10 @@ function computeLayout(ctx, W) {
     const bleed = isBleedRow(r);
     if (r === 0) y = bleed ? 0 : M;
     else y += (bleed && isBleedRow(r - 1)) ? 0 : G;
-    let extra = 0;
-    for (let c = 0; c < cols; c++) { const it = items[r * cols + c]; if (!overlay && it && it.bh) extra = Math.max(extra, it.bh + capGap); }
-    let ph = 0;
-    for (let c = 0; c < cols; c++) { const it = items[r * cols + c]; if (!it) break; it.y = y; it.rowExtra = extra; ph = it.h; }
+    const inRow = items.filter(it => it.row === r);
+    let extra = 0, ph = 0;
+    for (const it of inRow) { if (!overlay && it.bh) extra = Math.max(extra, it.bh + capGap); ph = Math.max(ph, it.h); }
+    for (const it of inRow) { it.y = y; it.rowExtra = extra; }
     y += ph + extra;
   }
   const H = Math.round(y + (isBleedRow(rows - 1) ? 0 : M));
@@ -723,8 +750,11 @@ function openEditor(i) {
 function fillEditor() {
   const c = cells[editIndex];
   $('#editTitle').textContent = `マス ${editIndex + 1} / ${S.count}`;
-  const lead = leaderOf(editIndex), col = editIndex % S.cols, row = Math.floor(editIndex / S.cols);
-  const canJoin = col < S.cols - 1 && editIndex + 1 < S.count;
+  const P = placeCells(), lead = leaderOf(editIndex, P), row = P.items[editIndex].row;
+  const canJoin = rightOf(P, editIndex) !== undefined;
+  const rc = rowColsOf(row);
+  document.querySelectorAll('#rowColsSeg button').forEach(b => b.classList.toggle('on', +b.dataset.n === rc));
+  $('#rowColsLabel').textContent = `この行（${row + 1}行目）の横の枚数`;
   $('#joinRight').checked = canJoin && !!c.joinRight; $('#joinRight').disabled = !canJoin;
   $('#rowBleed').checked = isBleedRow(row);
   $('#capLabel').textContent = lead !== editIndex
@@ -740,8 +770,11 @@ function sizeEditor() {
   const dpr = Math.min(window.devicePixelRatio || 1, 3);
   const availW = Math.min($('#sheetEdit').clientWidth - 32, 380);
   const availH = window.innerHeight * 0.38;
-  let w = availW, h = w * S.hPerW;
-  if (h > availH) { h = availH; w = h / S.hPerW; }
+  // 編集枠は、そのマスの実際の縦横比（横1枚＝横長、横3枚＝縦長）に合わせる
+  const L0 = computeLayout(ec.getContext('2d'), S.outW), it = editIndex >= 0 ? L0.items[editIndex] : null;
+  const ratio = it ? it.h / it.w : S.hPerW;
+  let w = availW, h = w * ratio;
+  if (h > availH) { h = availH; w = h / ratio; }
   ec.style.width = w + 'px'; ec.style.height = h + 'px';
   ec.width = Math.round(w * dpr); ec.height = Math.round(h * dpr);
 }
@@ -804,17 +837,23 @@ capInput.addEventListener('input', () => { if (editIndex >= 0) { cells[leaderOf(
 $('#titleInput').addEventListener('input', e => { if (editIndex >= 0) { cells[editIndex].title = e.target.value; schedule(); } });
 $('#joinRight').addEventListener('change', e => {
   if (editIndex < 0) return;
-  const c = cells[editIndex], next = cells[editIndex + 1];
+  const P = placeCells(), c = cells[editIndex], ri = rightOf(P, editIndex), next = ri !== undefined ? cells[ri] : null;
   c.joinRight = e.target.checked;
   // まとめる時、右のマスにだけ文字が入っていたら左（先頭）へ移す
-  if (c.joinRight && next && !cells[leaderOf(editIndex)].caption.trim() && next.caption.trim()) {
-    cells[leaderOf(editIndex)].caption = next.caption; next.caption = '';
-  }
+  const ld = cells[leaderOf(editIndex, P)];
+  if (c.joinRight && next && !ld.caption.trim() && next.caption.trim()) { ld.caption = next.caption; next.caption = ''; }
   fillEditor(); schedule();
 });
+// 行ごとの横の枚数
+document.querySelectorAll('#rowColsSeg button').forEach(b => b.addEventListener('click', () => {
+  if (editIndex < 0) return;
+  const r = placeCells().items[editIndex].row;
+  const arr = [...(S.rowCols || [])]; arr[r] = +b.dataset.n; S.rowCols = arr;   // DEFを書き換えないようコピー
+  fillEditor(); schedule();                          // 編集枠の縦横比も変わる
+}));
 $('#rowBleed').addEventListener('change', e => {
   if (editIndex < 0) return;
-  const r = Math.floor(editIndex / S.cols);
+  const r = placeCells().items[editIndex].row;
   const arr = [...(S.bleedRows || [])]; arr[r] = e.target.checked; S.bleedRows = arr; // DEFを書き換えないようコピー
   schedule();
 });
@@ -852,7 +891,7 @@ function deleteCell(i) {
   finalizeDelete();                                   // 前回の取り消し待ちは確定
   const cell = cells[i];
   cell.token = (cell.token || 0) + 1; cell.loading = false;   // 読み込み中なら中止
-  const prev = i % S.cols > 0 ? cells[i - 1] : null;
+  const li = leftOf(placeCells(), i), prev = li !== undefined ? cells[li] : null;
   const prevJoin = !!(prev && prev.joinRight);
   if (prevJoin) prev.joinRight = false;              // 左のマスとのキャプション結合は解除（別の写真と結合されないように）
   cells.splice(i, 1);
@@ -873,7 +912,7 @@ $('#snackUndo').addEventListener('click', () => {
   // 1マスだけの時に補充した空マスは取り除いてから戻す
   if (oldCount === 1 && cells.length && !cells[0].img && !cells[0].caption && !cells[0].title) cells.splice(0, 1);
   cells.splice(index, 0, cell);
-  if (prev && prevJoin && cells[index - 1] === prev) prev.joinRight = true;
+  if (prev && prevJoin && cells.includes(prev)) prev.joinRight = true;
   S.count = oldCount; ensureCells(S.count);
   syncSettingsUI(); schedule(); toast('元に戻しました');
 });
