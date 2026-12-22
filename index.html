@@ -81,7 +81,13 @@ input[type=color]{width:100%;height:42px;border:1px solid var(--line);border-rad
 #editCanvas{touch-action:none;border-radius:8px;background:#eee;display:block;cursor:pointer}
 .small-note{font-size:12px;color:var(--sub);margin:6px 0 0;text-align:center}
 
-#exportImg{width:100%;max-height:52vh;object-fit:contain;background:#f4f4f6;border-radius:8px;display:block}
+#expList figure{margin:12px 0 0}
+#expList img{width:100%;max-height:46vh;object-fit:contain;background:#f4f4f6;border-radius:8px;display:block;
+  -webkit-touch-callout:default}
+#expList figcaption{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px;color:var(--sub);margin-top:6px}
+#expList .skel{height:180px;border-radius:8px;background:linear-gradient(90deg,#ececf1 25%,#f6f6f9 50%,#ececf1 75%);
+  background-size:200% 100%;animation:skel 1.1s linear infinite}   /* 生成中のスケルトン */
+@keyframes skel{to{background-position:-200% 0}}
 
 .toast{position:fixed;left:50%;top:calc(env(safe-area-inset-top) + 14px);transform:translate(-50%,-30px);
   background:rgba(20,20,24,.92);color:#fff;font-size:14px;padding:10px 16px;border-radius:999px;
@@ -216,14 +222,27 @@ input[type=color]{width:100%;height:42px;border:1px solid var(--line);border-rad
 <!-- 書き出し -->
 <section class="sheet" id="sheetExport" aria-label="書き出し">
   <div class="grab"></div>
-  <div class="sheet-head"><h2>書き出し完了</h2><button class="btn small" data-close>閉じる</button></div>
-  <img id="exportImg" alt="完成画像">
-  <p class="small-note" id="exportInfo"></p>
-  <div class="row">
-    <button class="btn primary" id="btnShare">共有 / 写真に保存</button>
-    <button class="btn" id="btnDownload">ダウンロード</button>
+  <div class="sheet-head"><h2>書き出し</h2><button class="btn small" data-close>閉じる</button></div>
+  <div class="seg" id="expModeSeg">
+    <button class="btn small on" data-m="single">1枚で保存</button>
+    <button class="btn small" data-m="split">分けて保存</button>
   </div>
-  <p class="small-note">画像を長押しして「"写真"に保存」でも保存できます</p>
+  <div id="splitOpts" hidden>
+    <div class="grid2">
+      <div><label class="f">1枚あたりの行数</label>
+        <div class="stepper"><button class="btn small" id="perMinus">−</button><output id="perOut">2</output><button class="btn small" id="perPlus">＋</button></div></div>
+      <div><label class="f">分ける枚数</label>
+        <div class="stepper"><button class="btn small" id="pcsMinus">−</button><output id="pcsOut">2</output><button class="btn small" id="pcsPlus">＋</button></div></div>
+    </div>
+    <p class="small-note" style="text-align:left">行の区切りで切ります。最初は、1枚が横4:縦5（幅1080なら高さ1350px）以下に収まる行数を自動で選んでいます</p>
+  </div>
+  <p class="small-note" id="exportInfo" style="text-align:left;margin-top:12px"></p>
+  <div id="expList"></div>
+  <div class="row">
+    <button class="btn primary" id="btnShare">まとめて共有 / 写真に保存</button>
+    <button class="btn" id="btnDownload">すべてダウンロード</button>
+  </div>
+  <p class="small-note">各画像を長押しして「"写真"に保存」でも保存できます（上から順に保存すると、写真アプリでも順番どおりに並びます）</p>
 </section>
 
 <div class="toast" id="toast"></div>
@@ -441,7 +460,12 @@ function computeLayout(ctx, W) {
     y += ph + extra;
   }
   const H = Math.round(y + (isBleedRow(rows - 1) ? 0 : M));
-  return { W, H, items, fs, lh, padY, capGap, overlay };
+  const rowGeom = [];                                  // 各行の上端・下端（下に置くキャプション分を含む）
+  for (const it of items) {
+    const g = rowGeom[it.row] || (rowGeom[it.row] = { top: Infinity, bottom: 0 });
+    g.top = Math.min(g.top, it.y); g.bottom = Math.max(g.bottom, it.y + it.h + it.rowExtra);
+  }
+  return { W, H, items, fs, lh, padY, capGap, overlay, rowGeom, rows, M };
 }
 
 /* ---------- 描画 ---------- */
@@ -976,42 +1000,150 @@ $('#btnClearAll').addEventListener('click', async e => {
   syncSettingsUI(); schedule(); closeSheets(); toast('クリアしました');
 });
 
-/* ---------- 書き出し ---------- */
+/* ---------- 書き出し ----------
+   1枚 or 行の区切りで分割。全体を1回描いてから、行の境目で切り出す。
+   共有はタップの瞬間に呼ぶ必要がある（Safari）ので、画像は選んだ時点で先に作っておく */
 const pad2 = n => String(n).padStart(2, '0');
-function fileName() { const d = new Date(); return `collage-${d.getFullYear()}${pad2(d.getMonth() + 1)}${pad2(d.getDate())}-${pad2(d.getHours())}${pad2(d.getMinutes())}.png`; }
+function baseName() { const d = new Date(); return `collage-${d.getFullYear()}${pad2(d.getMonth() + 1)}${pad2(d.getDate())}-${pad2(d.getHours())}${pad2(d.getMinutes())}`; }
+const EXP = { mode: 'single', per: 2, outputs: [], token: 0, fontOk: true, full: null, L: null };
+const embedded = window.self !== window.top;   // 埋め込み表示ではダウンロード・共有が使えない→長押し保存を案内
+function clearOutputs() { EXP.outputs.forEach(o => URL.revokeObjectURL(o.url)); EXP.outputs = []; exportURL = null; exportFile = null; }
+// おすすめの行数：1枚が横4:縦5（高さ＝幅×1.25）を超えない最大の行数
+function suggestPer(L) {
+  const limit = L.W * 1.25; let best = 1;
+  for (let per = 1; per <= L.rows; per++) {
+    let ok = true;
+    for (let a = 0; a < L.rows; a += per) { const b = Math.min(L.rows - 1, a + per - 1); if (sliceHeight(L, a, b) > limit + 1) { ok = false; break; } }
+    if (ok) best = per; else break;
+  }
+  return best;
+}
+// 行a〜bを切り出した時の位置と高さ（途中で切る所は外側余白ぶんを背景色で足す）
+function sliceRect(L, a, b) {
+  const last = L.rows - 1;
+  const top = a === 0 ? 0 : L.rowGeom[a].top, bottom = b === last ? L.H : L.rowGeom[b].bottom;
+  const padTop = a === 0 ? 0 : (isBleedRow(a) ? 0 : L.M), padBot = b === last ? 0 : (isBleedRow(b) ? 0 : L.M);
+  return { top, bottom, padTop, padBot, h: Math.round(bottom - top + padTop + padBot) };
+}
+const sliceHeight = (L, a, b) => sliceRect(L, a, b).h;
+function slices() {
+  const L = EXP.L; if (EXP.mode === 'single' || L.rows <= 1) return [[0, L.rows - 1]];
+  const out = []; for (let a = 0; a < L.rows; a += EXP.per) out.push([a, Math.min(L.rows - 1, a + EXP.per - 1)]);
+  return out;
+}
+async function buildOutputs() {
+  const my = ++EXP.token, L = EXP.L, list = slices();
+  clearOutputs();
+  $('#expList').innerHTML = list.map(() => '<figure><div class="skel"></div></figure>').join('');
+  $('#btnShare').disabled = $('#btnDownload').disabled = true;
+  const name = baseName(), outs = [];
+  for (let k = 0; k < list.length; k++) {
+    const [a, b] = list[k];
+    let blob;
+    if (list.length === 1) blob = await new Promise(r => EXP.full.toBlob(r, 'image/png'));
+    else {
+      const R = sliceRect(L, a, b), cv = document.createElement('canvas');
+      cv.width = L.W; cv.height = R.h;
+      const cx = cv.getContext('2d'); cx.fillStyle = S.bg; cx.fillRect(0, 0, cv.width, cv.height);
+      cx.drawImage(EXP.full, 0, R.top, L.W, R.bottom - R.top, 0, R.padTop, L.W, R.bottom - R.top);
+      blob = await new Promise(r => cv.toBlob(r, 'image/png'));
+      cv.width = cv.height = 0;
+    }
+    if (my !== EXP.token) return;                     // 途中で設定が変わったら破棄
+    if (!blob) { toast('書き出しに失敗しました'); return; }
+    const fname = list.length === 1 ? `${name}.png` : `${name}-${k + 1}of${list.length}.png`;
+    const url = URL.createObjectURL(blob);
+    const h = list.length === 1 ? L.H : sliceHeight(L, a, b);
+    outs.push({ blob, url, file: new File([blob], fname, { type: 'image/png' }), w: L.W, h, rows: [a, b] });
+  }
+  EXP.outputs = outs; exportURL = outs[0].url; exportFile = outs[0].file;
+  renderOutputs();
+}
+function canShareFiles(files) { try { return !embedded && !!(navigator.canShare && navigator.canShare({ files })); } catch (e) { return false; } }
+function renderOutputs() {
+  const outs = EXP.outputs, n = outs.length;
+  $('#expList').innerHTML = outs.map((o, k) => `<figure>
+      <img src="${o.url}" alt="${n > 1 ? `${k + 1}枚目` : '完成画像'}">
+      <figcaption><span>${n > 1 ? `${k + 1} / ${n}枚目（${o.rows[0] + 1}〜${o.rows[1] + 1}行目）` : ''} ${o.w}×${o.h}px</span>
+      ${n > 1 && canShareFiles([o.file]) ? `<button class="btn small" data-share="${k}">この1枚を共有</button>` : ''}</figcaption></figure>`).join('');
+  const total = outs.reduce((t, o) => t + o.blob.size, 0);
+  $('#exportInfo').textContent = (n > 1 ? `${n}枚に分割` : '1枚') + ` ／ 合計 ${(total / 1024 / 1024).toFixed(1)}MB`
+    + (EXP.fontOk ? '' : ' ／ ※指定フォントを読み込めず代替フォントで描画');
+  const all = outs.map(o => o.file);
+  $('#btnShare').textContent = n > 1 ? `${n}枚まとめて共有 / 写真に保存` : '共有 / 写真に保存';
+  $('#btnShare').style.display = canShareFiles(all) || (n > 1 && canShareFiles([all[0]])) ? '' : 'none';
+  $('#btnDownload').textContent = n > 1 ? `${n}枚ダウンロード` : 'ダウンロード';
+  $('#btnDownload').style.display = embedded ? 'none' : '';
+  $('#btnShare').disabled = $('#btnDownload').disabled = false;
+}
+function syncSplitUI() {
+  const L = EXP.L, split = EXP.mode === 'split' && L.rows > 1;
+  document.querySelectorAll('#expModeSeg button').forEach(b => b.classList.toggle('on', b.dataset.m === EXP.mode));
+  $('#splitOpts').hidden = !split;
+  EXP.per = clamp(EXP.per, 1, Math.max(1, L.rows));
+  $('#perOut').textContent = EXP.per + '行';
+  $('#pcsOut').textContent = Math.ceil(L.rows / EXP.per) + '枚';
+  $('#perMinus').disabled = EXP.per <= 1; $('#perPlus').disabled = EXP.per >= L.rows - 1;
+  $('#pcsMinus').disabled = Math.ceil(L.rows / EXP.per) <= 2; $('#pcsPlus').disabled = EXP.per <= 1;
+}
+function setPer(p) { EXP.per = clamp(p, 1, Math.max(1, EXP.L.rows - 1)); syncSplitUI(); buildOutputs(); }
+document.querySelectorAll('#expModeSeg button').forEach(b => b.addEventListener('click', () => {
+  if (!EXP.L) return;
+  if (b.dataset.m === 'split' && EXP.L.rows <= 1) { toast('1行だけなので分けられません'); return; }
+  EXP.mode = b.dataset.m; syncSplitUI(); buildOutputs();
+}));
+$('#perMinus').addEventListener('click', () => setPer(EXP.per - 1));
+$('#perPlus').addEventListener('click', () => setPer(EXP.per + 1));
+// 枚数を指定 → その枚数に収まる1枚あたりの行数にする
+$('#pcsPlus').addEventListener('click', () => {      // 次に枚数が増える行数まで減らす
+  const cur = Math.ceil(EXP.L.rows / EXP.per); let p = EXP.per;
+  while (p > 1 && Math.ceil(EXP.L.rows / p) <= cur) p--;
+  setPer(p);
+});
+$('#pcsMinus').addEventListener('click', () => {
+  const cur = Math.ceil(EXP.L.rows / EXP.per); let p = EXP.per;
+  while (p < EXP.L.rows && Math.ceil(EXP.L.rows / p) >= cur) p++;
+  setPer(p);
+});
 $('#btnExport').addEventListener('click', async () => {
   if (cells.slice(0, S.count).some(c => c.loading)) { toast('写真の読み込み中です。少しお待ちください'); return; }
-  let fontOk = true;
-  if (webFontSpec()) { toast('フォントを読み込んでいます…', 10000); fontOk = await waitExportFont(); toast(fontOk ? '書き出しています…' : 'フォントを読み込めず、代替フォントで書き出します', 2500); }
+  EXP.fontOk = true;
+  if (webFontSpec()) { toast('フォントを読み込んでいます…', 10000); EXP.fontOk = await waitExportFont(); toast(EXP.fontOk ? '書き出しています…' : 'フォントを読み込めず、代替フォントで書き出します', 2500); }
   else if (document.fonts && document.fonts.ready) await document.fonts.ready;
   const cv = document.createElement('canvas');
   const L = computeLayout(cv.getContext('2d'), S.outW);
   if (L.W * L.H > MAX_CANVAS_AREA) { toast('画像が大きすぎます。マス数か書き出し幅を減らしてください', 3200); return; }
   render(cv, true);
-  const blob = await new Promise(r => cv.toBlob(r, 'image/png'));
-  cv.width = cv.height = 0;
-  if (!blob) { toast('書き出しに失敗しました'); return; }
-  if (exportURL) URL.revokeObjectURL(exportURL);
-  exportURL = URL.createObjectURL(blob);
-  exportFile = new File([blob], fileName(), { type: 'image/png' });
-  $('#exportImg').src = exportURL;
-  $('#exportInfo').textContent = `${L.W} × ${L.H}px ／ ${(blob.size / 1024 / 1024).toFixed(1)}MB`
-    + (fontOk ? '' : ' ／ ※指定フォントを読み込めず代替フォントで描画');
-  let canShare = false;
-  try { canShare = !!(navigator.canShare && navigator.canShare({ files: [exportFile] })); } catch (e) {}
-  const embedded = window.self !== window.top;   // 埋め込み表示ではダウンロード不可→長押し保存を案内
-  $('#btnShare').style.display = canShare && !embedded ? '' : 'none';
-  $('#btnDownload').style.display = embedded ? 'none' : '';
+  if (EXP.full) { EXP.full.width = EXP.full.height = 0; }
+  EXP.full = cv; EXP.L = L;
+  if (EXP.mode === 'split' && L.rows <= 1) EXP.mode = 'single';
+  if (!EXP.perTouched) EXP.per = suggestPer(L);
+  syncSplitUI();
   openSheet($('#sheetExport'));
+  buildOutputs();
 });
-// 共有はボタンのタップ内で同期的に呼ぶ（Safariのユーザー操作判定対策で、画像は先に生成済み）
+['#perMinus', '#perPlus', '#pcsMinus', '#pcsPlus'].forEach(q => $(q).addEventListener('click', () => { EXP.perTouched = true; }));
+// 共有はボタンのタップ内で呼ぶ（画像は生成済み）。まとめて共有できない端末では1枚目だけ共有し、残りは個別ボタンへ
 $('#btnShare').addEventListener('click', async () => {
-  try { await navigator.share({ files: [exportFile] }); }
-  catch (e) { if (e.name !== 'AbortError') toast('共有できませんでした。長押し保存をお試しください'); }
+  const all = EXP.outputs.map(o => o.file); if (!all.length) return;
+  const files = canShareFiles(all) ? all : [all[0]];
+  try {
+    await navigator.share({ files });
+    if (files.length < all.length) toast('まとめて共有できない端末のため1枚目だけ共有しました。残りは各画像の「この1枚を共有」から');
+  } catch (e) { if (e.name !== 'AbortError') toast('共有できませんでした。長押し保存をお試しください'); }
 });
+$('#expList').addEventListener('click', async e => {
+  const b = e.target.closest('[data-share]'); if (!b) return;
+  const o = EXP.outputs[+b.dataset.share];
+  try { await navigator.share({ files: [o.file] }); }
+  catch (err) { if (err.name !== 'AbortError') toast('共有できませんでした'); }
+});
+// 複数枚のダウンロードは、ブラウザに止められないよう少し間をあけて順に
 $('#btnDownload').addEventListener('click', () => {
-  const a = document.createElement('a'); a.href = exportURL; a.download = exportFile.name;
-  document.body.appendChild(a); a.click(); a.remove();
+  EXP.outputs.forEach((o, k) => setTimeout(() => {
+    const a = document.createElement('a'); a.href = o.url; a.download = o.file.name;
+    document.body.appendChild(a); a.click(); a.remove();
+  }, k * 400));
 });
 
 /* ---------- IndexedDB 自動保存（Safariがタブを破棄しても復元できる） ---------- */
