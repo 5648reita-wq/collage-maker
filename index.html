@@ -22,7 +22,8 @@ header h1{font-size:18px;margin:0}
 header span{font-size:12px;color:var(--sub)}
 main{padding:4px 12px calc(96px + env(safe-area-inset-bottom));display:flex;flex-direction:column;align-items:center}
 #preview{width:100%;max-width:520px;height:auto;display:block;border-radius:6px;
-  box-shadow:0 2px 14px rgba(0,0,0,.12);background:#fff;cursor:pointer}
+  box-shadow:0 2px 14px rgba(0,0,0,.12);background:#fff;cursor:pointer;
+  -webkit-touch-callout:none;-webkit-user-select:none;user-select:none} /* 長押しでiOSのメニューを出さない */
 .hint{font-size:12px;color:var(--sub);margin:10px 0 0}
 
 /* ボタンプレス：押した瞬間に少し沈む */
@@ -84,6 +85,15 @@ input[type=color]{width:100%;height:42px;border:1px solid var(--line);border-rad
   background:rgba(20,20,24,.92);color:#fff;font-size:14px;padding:10px 16px;border-radius:999px;
   opacity:0;pointer-events:none;transition:opacity .2s, transform .35s var(--spring);z-index:50;max-width:90vw;text-align:center}
 .toast.show{opacity:1;transform:translate(-50%,0)}
+/* 削除の取り消しバー（下部ボタンの上に出す） */
+.snack{position:fixed;left:50%;bottom:calc(86px + env(safe-area-inset-bottom));transform:translate(-50%,20px);
+  display:flex;align-items:center;gap:12px;background:rgba(20,20,24,.94);color:#fff;font-size:14px;
+  padding:8px 8px 8px 16px;border-radius:14px;opacity:0;pointer-events:none;z-index:45;
+  transition:opacity .2s, transform .35s var(--spring)}
+.snack.show{opacity:1;transform:translate(-50%,0);pointer-events:auto}
+.snack button{appearance:none;border:0;background:#fff;color:#111;font:700 14px/1 inherit;padding:10px 14px;border-radius:10px;
+  transition:transform .14s var(--press)}
+.snack button:active{transform:scale(.95)}
 </style>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -94,7 +104,7 @@ input[type=color]{width:100%;height:42px;border:1px solid var(--line);border-rad
 
 <main>
   <canvas id="preview" aria-label="コラージュのプレビュー"></canvas>
-  <p class="hint">マスをタップすると、写真・キャプション・全体のレイアウトを編集できます</p>
+  <p class="hint">マスをタップで編集／長押ししてドラッグで並べ替え</p>
 </main>
 
 <nav class="bar">
@@ -125,12 +135,15 @@ input[type=color]{width:100%;height:42px;border:1px solid var(--line);border-rad
   </div>
   <label class="check"><input type="checkbox" id="joinRight"> 右のマスとキャプションを1つにまとめる</label>
   <label class="check"><input type="checkbox" id="rowBleed"> この行をすき間なし（端までぴったり）にする</label>
+  <label class="f">タイトル（写真の左上に表示）</label>
+  <input type="text" id="titleInput" enterkeyhint="done">
   <label class="f" id="capLabel">キャプション（改行・絵文字OK）</label>
   <textarea id="capInput"></textarea>
   <div class="row">
     <button class="btn small" id="btnSwapPrev">← 前と入れ替え</button>
     <button class="btn small" id="btnSwapNext">次と入れ替え →</button>
   </div>
+  <div class="row"><button class="btn small danger" id="btnDeleteCell">🗑 このマスを削除（後ろのマスが詰まります）</button></div>
   <div class="row"><button class="btn small" id="btnAddMulti">📷 写真をまとめて追加（空きマスへ順に）</button></div>
 
   <div class="layout-head">全体のレイアウト（すべてのマスに共通）</div>
@@ -206,6 +219,7 @@ input[type=color]{width:100%;height:42px;border:1px solid var(--line);border-rad
 </section>
 
 <div class="toast" id="toast"></div>
+<div class="snack" id="snack"><span id="snackMsg"></span><button id="snackUndo">元に戻す</button></div>
 
 <script>
 'use strict';
@@ -268,7 +282,7 @@ const DEF = { count: 8, cols: 2, hPerW: 1, capMode: 'overlay', font: 'gothic', f
 let S = { ...DEF };
 let cells = [];
 let uid = Date.now();
-const newCell = () => ({ imgId: null, img: null, loading: false, zoom: 1, panX: 0, panY: 0, caption: '', joinRight: false });
+const newCell = () => ({ imgId: null, img: null, loading: false, zoom: 1, panX: 0, panY: 0, caption: '', title: '', joinRight: false });
 const ensureCells = n => { while (cells.length < n) cells.push(newCell()); };
 
 /* ---------- 文字の折り返し（書記素単位＝絵文字を割らない＋簡易禁則） ---------- */
@@ -307,7 +321,7 @@ const fontStr = (px, bold = S.bold) => `${bold ? 700 : 400} ${px}px ${fontCss(S.
    日本語Webフォントは文字ごとに分割配信されるため、「実際に描く文字」を渡して読み込ませる。
    読み込み前に描くと代替フォントで描かれてしまうので、プレビューは読み込み完了後に描き直し、
    書き出しは完了を待ってから描く。 */
-const captionText = () => cells.slice(0, S.count).map(c => c.caption).join('') || 'あ';
+const captionText = () => cells.slice(0, S.count).map(c => c.caption + (c.title || '')).join('') || 'あ'; // タイトルも同じフォント
 const webFontSpec = () => { const f = FONTS[S.font]; return f && f.web ? `${S.bold ? 700 : 400} 40px "${f.web}"` : null; };
 let fontOkKey = '', fontLoadingKey = '';
 // Google FontsのCSS（@font-face定義）が読み込まれるのを待つ。失敗・オフラインでも止まらないよう時間制限つき
@@ -420,6 +434,24 @@ function drawCaption(ctx, it, L) {
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   it.lines.forEach((l, j) => ctx.fillText(l, cx, by + L.padY + L.lh * (j + 0.5)));
 }
+/* タイトル：写真の左上に、半透明の帯＋文字（キャプションと同じフォント・色）。
+   どんな写真の上でも読めるよう、帯はキャプション背景色を72%の濃さで敷く */
+function drawTitle(ctx, text, x, y, w, fs) {
+  text = (text || '').replace(/\s+$/, ''); if (!text) return;
+  const tfs = fs * 1.05, lh = tfs * 1.3, padX = tfs * 0.55, padY = tfs * 0.32, inset = Math.max(w * 0.03, tfs * 0.4);
+  ctx.save();
+  ctx.font = fontStr(tfs, true);
+  const lines = wrapText(ctx, text, w - inset * 2 - padX * 2).slice(0, 3);
+  let tw = 0; for (const l of lines) tw = Math.max(tw, ctx.measureText(l).width);
+  const bw = tw + padX * 2, bh = lines.length * lh + padY * 2, bx = x + inset, by = y + inset, r = Math.min(tfs * 0.35, bh / 2);
+  ctx.globalAlpha = 0.72; ctx.fillStyle = S.capBg;
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(bx, by, bw, bh, r); else ctx.rect(bx, by, bw, bh);
+  ctx.fill(); ctx.globalAlpha = 1;
+  ctx.fillStyle = S.capFg; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  lines.forEach((l, j) => ctx.fillText(l, bx + padX, by + padY + lh * (j + 0.5)));
+  ctx.restore();
+}
 function drawPlaceholder(ctx, it, i, loading) {
   ctx.fillStyle = loading ? '#e4e4ea' : '#f3f3f6'; ctx.fillRect(it.x, it.y, it.w, it.h); // スケルトン
   if (!loading) {   // 空きマスの境目（プレビューのみ。書き出しには出ない）
@@ -439,13 +471,20 @@ function render(canvas, forExport, scale = 1) {
   if (canvas.height !== ch) canvas.height = ch;
   ctx.setTransform(scale, 0, 0, scale, 0, 0);        // プレビューは縮小して描くだけ
   ctx.fillStyle = S.bg; ctx.fillRect(0, 0, L.W, L.H);
+  const dragging = !forExport && drag && drag.active ? drag.cell : null;
   L.items.forEach((it, i) => {
     const c = cells[i];
+    if (c === dragging) {                              // 持ち上げ中のマスの元の場所
+      ctx.fillStyle = '#d9d9e1'; ctx.fillRect(it.x, it.y, it.w, it.h);
+      return;
+    }
     if (c.img) drawCover(ctx, c.img, it.x, it.y, it.w, it.h, c);
     else if (!forExport) drawPlaceholder(ctx, it, i, c.loading);
+    if (c.title) drawTitle(ctx, c.title, it.x, it.y, it.w, L.fs);
   });
   // キャプションは全写真のあとに描く（2マスにまたがる黒帯が右の写真に隠れないように）
-  L.items.forEach(it => { if (it.lines.length) drawCaption(ctx, it, L); });
+  L.items.forEach((it, i) => { if (it.lines.length && cells[i] !== dragging) drawCaption(ctx, it, L); });
+  if (dragging) drawFloating(ctx, L);
   return L;
 }
 
@@ -469,13 +508,102 @@ function schedule(editorOnly = false) {
   });
   saveState();
 }
-preview.addEventListener('click', e => {
-  if (!lastLayout) return;
+// 画面座標 → 出力座標
+function toLayoutXY(clientX, clientY) {
   const r = preview.getBoundingClientRect(), s = preview.width / r.width / previewScale;
-  const x = (e.clientX - r.left) * s, y = (e.clientY - r.top) * s;
-  const i = lastLayout.items.findIndex(it => x >= it.x && x <= it.x + it.w && y >= it.y && y <= it.y + it.h + it.rowExtra);
+  return { x: (clientX - r.left) * s, y: (clientY - r.top) * s };
+}
+function hitCell(clientX, clientY) {
+  if (!lastLayout) return -1;
+  const { x, y } = toLayoutXY(clientX, clientY);
+  return lastLayout.items.findIndex(it => x >= it.x && x <= it.x + it.w && y >= it.y && y <= it.y + it.h + it.rowExtra);
+}
+let suppressClick = false;
+preview.addEventListener('click', e => {
+  if (suppressClick) { suppressClick = false; return; }   // ドラッグ直後のタップ扱いを無視
+  const i = hitCell(e.clientX, e.clientY);
   if (i >= 0) openEditor(i);
 });
+
+/* 長押し（0.4秒）で持ち上げ → 指に追従 → 指の下のマスの位置へ移動（他のマスは詰めて並び直す）。
+   長押し前に指が動いたら通常のスクロールとして扱う */
+const LONG_PRESS_MS = 400, MOVE_TOL = 10;
+let drag = null;
+preview.addEventListener('pointerdown', e => {
+  if (e.button > 0 || !ready) return;
+  const i = hitCell(e.clientX, e.clientY); if (i < 0) return;
+  drag = { active: false, id: e.pointerId, sx: e.clientX, sy: e.clientY, cx: e.clientX, cy: e.clientY, index: i, cell: cells[i] };
+  drag.timer = setTimeout(() => startDrag(), LONG_PRESS_MS);
+});
+function startDrag() {
+  if (!drag) return;
+  drag.active = true;
+  try { preview.setPointerCapture(drag.id); } catch (e) {}
+  const it = lastLayout.items[drag.index], p = toLayoutXY(drag.cx, drag.cy);
+  drag.offX = p.x - it.x; drag.offY = p.y - it.y; drag.w = it.w; drag.h = it.h;
+  drag.lift = 0; drag.t0 = performance.now();
+  if (navigator.vibrate) try { navigator.vibrate(12); } catch (e) {}
+  schedule(); dragLoop();
+}
+preview.addEventListener('pointermove', e => {
+  if (!drag || e.pointerId !== drag.id) return;
+  drag.cx = e.clientX; drag.cy = e.clientY;
+  if (!drag.active) {
+    if (Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) > MOVE_TOL) cancelDrag();   // スクロールしたい動き
+    return;
+  }
+  moveToPointer();
+});
+// 持ち上げ中はページのスクロールを止める（iOSはtouchmoveのpreventDefaultが必要）
+preview.addEventListener('touchmove', e => { if (drag && drag.active) e.preventDefault(); }, { passive: false });
+preview.addEventListener('contextmenu', e => e.preventDefault());
+['pointerup', 'pointercancel'].forEach(t => preview.addEventListener(t, e => {
+  if (!drag || e.pointerId !== drag.id) return;
+  if (drag.active) { suppressClick = true; setTimeout(() => { suppressClick = false; }, 350); }
+  endDrag();
+}));
+function moveToPointer() {
+  const j = hitCell(drag.cx, drag.cy);
+  const from = cells.indexOf(drag.cell);
+  if (j >= 0 && j < S.count && j !== from) {         // 指の下のマスの位置へ移動
+    cells.splice(from, 1); cells.splice(j, 0, drag.cell);
+  }
+  schedule();
+}
+function dragLoop() {                                 // 画面の上端・下端に近づいたら自動スクロール
+  if (!drag || !drag.active) return;
+  const edge = 90, bottomBar = 90, h = window.innerHeight;
+  let dy = 0;
+  if (drag.cy < edge) dy = -Math.ceil((edge - drag.cy) / 6);
+  else if (drag.cy > h - bottomBar - edge) dy = Math.ceil((drag.cy - (h - bottomBar - edge)) / 6);
+  if (dy) { window.scrollBy(0, dy); moveToPointer(); }
+  else if (drag.lift < 1) schedule();
+  requestAnimationFrame(dragLoop);
+}
+function cancelDrag() { if (drag) clearTimeout(drag.timer); drag = null; }
+function endDrag() {
+  const wasActive = drag && drag.active;
+  cancelDrag();
+  if (wasActive) { schedule(); }
+}
+// 持ち上げたマス：指に追従し、少し拡大＋影（スプリングで持ち上がる）
+function drawFloating(ctx, L) {
+  const t = Math.min(1, (performance.now() - drag.t0) / 220);
+  drag.lift = t;
+  const ease = 1 + 0.06 * (1 - Math.pow(1 - t, 3)) + 0.02 * Math.sin(t * Math.PI);   // ふわっと持ち上がる
+  const p = toLayoutXY(drag.cx, drag.cy);
+  const x = p.x - drag.offX, y = p.y - drag.offY, w = drag.w, h = drag.h, c = drag.cell;
+  ctx.save();
+  ctx.translate(x + w / 2, y + h / 2); ctx.scale(ease, ease); ctx.translate(-w / 2, -h / 2);
+  ctx.shadowColor = 'rgba(0,0,0,.35)'; ctx.shadowBlur = w * 0.08; ctx.shadowOffsetY = w * 0.03;
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h);
+  ctx.shadowColor = 'transparent';
+  if (c.img) drawCover(ctx, c.img, 0, 0, w, h, c);
+  else { ctx.fillStyle = '#f3f3f6'; ctx.fillRect(0, 0, w, h); }
+  if (c.title) drawTitle(ctx, c.title, 0, 0, w, L.fs);
+  ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.lineWidth = Math.max(3, w * 0.012); ctx.strokeRect(0, 0, w, h);
+  ctx.restore();
+}
 
 /* ---------- シート ---------- */
 const backdrop = $('#backdrop');
@@ -594,7 +722,7 @@ function fillEditor() {
   $('#rowBleed').checked = isBleedRow(row);
   $('#capLabel').textContent = lead !== editIndex
     ? `キャプション（マス${lead + 1}とまとめ中・共通の1つ）` : 'キャプション（改行・絵文字OK）';
-  capInput.value = cells[lead].caption;
+  capInput.value = cells[lead].caption; $('#titleInput').value = c.title || '';
   zoomRange.value = c.zoom; $('#zoomVal').textContent = c.zoom.toFixed(2);
   $('#btnPrevCell').disabled = $('#btnSwapPrev').disabled = editIndex === 0;
   $('#btnNextCell').disabled = $('#btnSwapNext').disabled = editIndex >= S.count - 1;
@@ -624,6 +752,10 @@ function renderEditor() {
     ctx.fillStyle = '#999'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.font = `600 ${W * 0.05}px -apple-system,"Hiragino Sans",sans-serif`;
     ctx.fillText(c.loading ? '読み込み中…' : 'タップして写真を追加', W / 2, H / 2);
+  }
+  if (c.title && lastLayout && lastLayout.items[editIndex]) {   // 書き出しと同じ比率でタイトルを重ねる
+    const k = W / lastLayout.items[editIndex].w;
+    drawTitle(ctx, c.title, 0, 0, W, lastLayout.fs * k);
   }
 }
 // ドラッグ＆ピンチ
@@ -662,6 +794,8 @@ zoomRange.addEventListener('input', () => {
 });
 zoomRange.addEventListener('change', () => schedule());
 capInput.addEventListener('input', () => { if (editIndex >= 0) { cells[leaderOf(editIndex)].caption = capInput.value; schedule(); } });
+$('#titleInput').addEventListener('input', e => { if (editIndex >= 0) { cells[editIndex].title = e.target.value; schedule(); } });
+$('#titleInput').addEventListener('keydown', e => { if (e.key === 'Enter') e.target.blur(); });
 $('#joinRight').addEventListener('change', e => {
   if (editIndex < 0) return;
   const c = cells[editIndex], next = cells[editIndex + 1];
@@ -697,6 +831,46 @@ function swap(d) {
   [cells[editIndex], cells[j]] = [cells[j], cells[editIndex]]; editIndex = j; fillEditor(); schedule();
 }
 $('#btnSwapPrev').addEventListener('click', () => swap(-1));
+
+/* マス（場面）ごと削除：後ろのマスが前に詰まる。5秒間は「元に戻す」可能。
+   写真データの完全削除は取り消し期限が過ぎてから行う */
+let undoStash = null, snackT = 0;
+function finalizeDelete() {
+  if (!undoStash) return;
+  const { cell } = undoStash; undoStash = null;
+  if (cell.imgId) idbDel('img:' + cell.imgId);
+  releaseImg(cell.img);
+}
+function deleteCell(i) {
+  if (i < 0 || i >= S.count) return;
+  finalizeDelete();                                   // 前回の取り消し待ちは確定
+  const cell = cells[i];
+  cell.token = (cell.token || 0) + 1; cell.loading = false;   // 読み込み中なら中止
+  const prev = i % S.cols > 0 ? cells[i - 1] : null;
+  const prevJoin = !!(prev && prev.joinRight);
+  if (prevJoin) prev.joinRight = false;              // 左のマスとのキャプション結合は解除（別の写真と結合されないように）
+  cells.splice(i, 1);
+  const oldCount = S.count;
+  S.count = Math.max(1, S.count - 1);
+  ensureCells(S.count);
+  undoStash = { cell, index: i, prev, prevJoin, oldCount };
+  closeSheets(); syncSettingsUI(); schedule();
+  $('#snackMsg').textContent = `マス${i + 1}を削除しました`;
+  $('#snack').classList.add('show');
+  clearTimeout(snackT); snackT = setTimeout(() => { $('#snack').classList.remove('show'); finalizeDelete(); }, 5000);
+}
+$('#btnDeleteCell').addEventListener('click', () => deleteCell(editIndex));
+$('#snackUndo').addEventListener('click', () => {
+  if (!undoStash) return;
+  const { cell, index, prev, prevJoin, oldCount } = undoStash; undoStash = null;
+  clearTimeout(snackT); $('#snack').classList.remove('show');
+  // 1マスだけの時に補充した空マスは取り除いてから戻す
+  if (oldCount === 1 && cells.length && !cells[0].img && !cells[0].caption && !cells[0].title) cells.splice(0, 1);
+  cells.splice(index, 0, cell);
+  if (prev && prevJoin && cells[index - 1] === prev) prev.joinRight = true;
+  S.count = oldCount; ensureCells(S.count);
+  syncSettingsUI(); schedule(); toast('元に戻しました');
+});
 $('#btnSwapNext').addEventListener('click', () => swap(1));
 $('#btnEditDone').addEventListener('click', closeSheets);
 
@@ -821,7 +995,7 @@ let saveT;
 function saveState() {
   clearTimeout(saveT);
   saveT = setTimeout(() => {
-    idbSet('state', { v: 2, uid, S, cells: cells.map(c => ({ imgId: c.imgId, zoom: c.zoom, panX: c.panX, panY: c.panY, caption: c.caption, joinRight: !!c.joinRight })) })
+    idbSet('state', { v: 2, uid, S, cells: cells.map(c => ({ imgId: c.imgId, zoom: c.zoom, panX: c.panX, panY: c.panY, caption: c.caption, title: c.title || '', joinRight: !!c.joinRight })) })
       .catch(e => console.warn('save failed', e));
   }, 500);
 }
@@ -837,6 +1011,7 @@ async function restore() {
     cells = [];
     for (const sc of st.cells) {
       const c = { ...newCell(), ...sc, img: null }; delete c.bigText; // 廃止項目
+      if (typeof c.title !== 'string') c.title = '';
       if (sc.imgId) {
         const b = await idbGet('img:' + sc.imgId);
         if (b) { try { c.img = await blobToImg(b); } catch (e) { c.imgId = null; } } else c.imgId = null;
