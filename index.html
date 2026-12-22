@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#f2f2f5">
-<title>コラージュメーカー</title>
-<meta name="claude:search" content="スマホで写真コラージュ画像を作るツール。写真を2列などのグリッドに並べ、各マスの下部に黒背景・白文字のキャプションを入れてPNGで書き出せる。写真の位置と拡大はドラッグとピンチで調整できる。ベストバイ紹介やおすすめまとめ画像の作成向け。">
+<title>コラージュ工房</title>
+<meta name="claude:search" content="コラージュ工房は、スマホで写真コラージュ画像を作るツール。写真をグリッドに並べ（行ごとに横1〜3枚）、各マスに左上のタイトルと下部の黒帯キャプションを入れてPNGで書き出せる。長押しドラッグで並べ替え、途中への写真挿入、行の区切りで複数枚に分けた書き出しにも対応。ベストバイ紹介や遠征まとめ画像の作成向け。">
 <style>
 :root{
   --bg:#ececf1; --panel:#fff; --ink:#1b1b1f; --sub:#6b6b75; --line:#dcdce3;
@@ -108,7 +108,7 @@ input[type=color]{width:100%;height:42px;border:1px solid var(--line);border-rad
 <link rel="stylesheet" id="gfCss" href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@400;700&family=Kosugi+Maru&family=M+PLUS+Rounded+1c:wght@400;700&family=Kiwi+Maru&family=Shippori+Mincho:wght@400;700&family=Zen+Old+Mincho:wght@400;700&family=Kaisei+Decol:wght@400;700&family=Klee+One&family=Yomogi&family=Zen+Kurenaido&family=Yuji+Syuku&family=Hachi+Maru+Pop&family=Yusei+Magic&family=Mochiy+Pop+One&family=Potta+One&family=DotGothic16&family=Dela+Gothic+One&family=RocknRoll+One&family=Rampart+One&family=M+PLUS+1+Code&display=swap">
 </head>
 <body>
-<header><h1>コラージュメーカー</h1><span>自動保存されます</span></header>
+<header><h1>コラージュ工房</h1><span>自動保存されます</span></header>
 
 <main>
   <canvas id="preview" aria-label="コラージュのプレビュー"></canvas>
@@ -121,6 +121,7 @@ input[type=color]{width:100%;height:42px;border:1px solid var(--line);border-rad
 
 <input type="file" id="fileMulti" accept="image/*" multiple hidden>
 <input type="file" id="fileOne" accept="image/*" hidden>
+<input type="file" id="fileInsert" accept="image/*" multiple hidden>
 
 <div class="backdrop" id="backdrop"></div>
 
@@ -156,6 +157,10 @@ input[type=color]{width:100%;height:42px;border:1px solid var(--line);border-rad
   <div class="row">
     <button class="btn small" id="btnSwapPrev">← 前と入れ替え</button>
     <button class="btn small" id="btnSwapNext">次と入れ替え →</button>
+  </div>
+  <div class="row">
+    <button class="btn small" id="btnInsertBefore">＋ この前に写真を挿入</button>
+    <button class="btn small" id="btnInsertAfter">この後に写真を挿入 ＋</button>
   </div>
   <div class="row"><button class="btn small danger" id="btnDeleteCell">🗑 このマスを削除（後ろのマスが詰まります）</button></div>
   <div class="row"><button class="btn small" id="btnAddMulti">📷 写真をまとめて追加（空きマスへ順に）</button></div>
@@ -884,6 +889,36 @@ $('#rowBleed').addEventListener('change', e => {
 $('#btnPick').addEventListener('click', () => fileOne.click());
 // 写真が無いマスは、編集プレビューのグレーの四角をタップしても写真を選べる（写真がある時はドラッグ操作を優先）
 ec.addEventListener('click', () => { if (editIndex >= 0 && !cells[editIndex].img && !cells[editIndex].loading) fileOne.click(); });
+/* 途中に挿入：今のマスの前／後ろに新しいマスを作り、選んだ写真を入れる（複数選べば順に並べて挿入）。
+   後ろのマスは1つずつ後ろへずれる */
+let insertAt = -1;
+const fileInsert = $('#fileInsert');
+$('#btnInsertBefore').addEventListener('click', () => { if (editIndex < 0) return; insertAt = editIndex; fileInsert.click(); });
+$('#btnInsertAfter').addEventListener('click', () => { if (editIndex < 0) return; insertAt = editIndex + 1; fileInsert.click(); });
+fileInsert.addEventListener('change', async () => {
+  const files = [...fileInsert.files]; fileInsert.value = '';
+  const p = insertAt; insertAt = -1;
+  if (!files.length || p < 0 || !ready) return;
+  const room = MAX_CELLS - S.count;
+  if (room <= 0) { toast(`マスは最大${MAX_CELLS}個までです`); return; }
+  const use = files.slice(0, room), myEpoch = epoch;
+  // 挿入位置の左のマスが「右とまとめる」だった場合は解除（新しい写真とキャプションがまとまらないように）
+  if (p > 0 && cells[p - 1] && cells[p - 1].joinRight) cells[p - 1].joinRight = false;
+  const fresh = use.map(() => { const c = newCell(); c.loading = true; return c; });
+  cells.splice(p, 0, ...fresh);
+  S.count += fresh.length;
+  syncSettingsUI();
+  if (editIndex >= 0) { editIndex = p; fillEditor(); }   // 挿入したマスを編集中にする
+  schedule();
+  let ok = 0;
+  for (let k = 0; k < fresh.length; k++) {
+    if (epoch !== myEpoch) break;
+    try { if (await setCellImage(fresh[k], use[k], myEpoch)) ok++; } catch (e) { fresh[k].loading = false; }
+  }
+  if (editIndex >= 0 && cells[editIndex] === fresh[0]) fillEditor();
+  schedule();
+  toast(`マス${p + 1}の位置に${ok}枚挿入しました` + (files.length > use.length ? `（上限のため${files.length - use.length}枚は未追加）` : ''));
+});
 fileOne.addEventListener('change', async () => {
   const f = fileOne.files[0]; fileOne.value = '';
   if (!f || editIndex < 0) return;
