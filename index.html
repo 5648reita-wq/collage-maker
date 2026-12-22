@@ -210,6 +210,8 @@ input[type=color]{width:100%;height:42px;border:1px solid var(--line);border-rad
     <div><label class="f">キャプション背景</label><input type="color" data-key="capBg"></div>
     <div><label class="f">キャプション文字</label><input type="color" data-key="capFg"></div>
   </div>
+  <label class="f">キャプション背景の濃さ <span data-show="capOpacity"></span>%（0で背景なし・文字に縁取り）</label>
+  <input type="range" data-key="capOpacity" data-type="float" min="0" max="100" step="5">
 
   <label class="f">書き出しの横幅</label>
   <select data-key="outW" data-type="int">
@@ -317,7 +319,7 @@ for (const [, list] of FONT_LIST) for (const [id, label, web, css] of list)
 const fontCss = id => `${(FONTS[id] || FONTS.gothic).css},${EMOJI}`;
 // hPerW = 写真の縦÷横（1=正方形, 1.25=横4:縦5, 0.75=横4:縦3）
 const DEF = { count: 8, cols: 2, hPerW: 1, capMode: 'overlay', font: 'gothic', fontScale: 22, bold: false,
-  margin: 0, gap: 0, /* 初期状態は写真をすき間なく並べる */ bleedRows: [], rowCols: [], bg: '#ffffff', capBg: '#000000', capFg: '#ffffff', outW: 1080 };
+  margin: 0, gap: 0, /* 初期状態は写真をすき間なく並べる */ bleedRows: [], rowCols: [], bg: '#ffffff', capBg: '#000000', capFg: '#ffffff', capOpacity: 100, outW: 1080 };
 let S = { ...DEF };
 let cells = [];
 let uid = Date.now();
@@ -492,10 +494,35 @@ function drawCaption(ctx, it, L) {
   const cx = it.spanX + it.spanW / 2;                 // 結合時はグループ全体の中央
   const bx = cx - it.bw / 2;
   const by = L.overlay ? it.y + it.h - it.w * 0.05 - it.bh : it.y + it.h + L.capGap;
-  ctx.fillStyle = S.capBg; ctx.fillRect(bx, by, it.bw, it.bh);
-  ctx.fillStyle = S.capFg; ctx.font = fontStr(L.fs);
-  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  it.lines.forEach((l, j) => ctx.fillText(l, cx, by + L.padY + L.lh * (j + 0.5)));
+  const op = clamp((S.capOpacity ?? 100) / 100, 0, 1);
+  if (op > 0) { ctx.save(); ctx.globalAlpha = op; ctx.fillStyle = S.capBg; ctx.fillRect(bx, by, it.bw, it.bh); ctx.restore(); }
+  ctx.font = fontStr(L.fs); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const ys = it.lines.map((l, j) => by + L.padY + L.lh * (j + 0.5));
+  /* 背景を薄くした分だけ、文字のまわりにキャプション背景色の縁取り＋ふんわり影を付けて読みやすくする。
+     strokeText は絵文字で崩れることがあるため、8方向にずらした影を重ねて縁取りにする（絵文字も縁取られる）。
+     影の大きさは拡大縮小の影響を受けないので、現在の倍率を掛けてプレビューと書き出しの見た目をそろえる */
+  const halo = clamp((0.85 - op) / 0.85, 0, 1);
+  if (halo > 0) {
+    const k = ctx.getTransform ? ctx.getTransform().a : 1;
+    const d = L.fs * 0.075 * k;
+    ctx.save();
+    ctx.fillStyle = S.capFg;
+    ctx.shadowColor = hexToRgba(S.capBg, 0.35 + 0.55 * halo); ctx.shadowBlur = L.fs * 0.06 * k;
+    for (const [dx, dy] of [[1,0],[-1,0],[0,1],[0,-1],[.7,.7],[-.7,.7],[.7,-.7],[-.7,-.7]]) {
+      ctx.shadowOffsetX = dx * d; ctx.shadowOffsetY = dy * d;
+      it.lines.forEach((l, j) => ctx.fillText(l, cx, ys[j]));
+    }
+    ctx.shadowOffsetX = 0; ctx.shadowOffsetY = L.fs * 0.06 * k;          // 下側のやわらかい影
+    ctx.shadowColor = hexToRgba(S.capBg, 0.6 * halo); ctx.shadowBlur = L.fs * 0.35 * k;
+    it.lines.forEach((l, j) => ctx.fillText(l, cx, ys[j]));
+    ctx.restore();
+  }
+  ctx.fillStyle = S.capFg;
+  it.lines.forEach((l, j) => ctx.fillText(l, cx, ys[j]));
+}
+function hexToRgba(hex, a) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex || ''); if (!m) return `rgba(0,0,0,${a})`;
+  const n = parseInt(m[1], 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`;
 }
 /* タイトル：写真の左上に、半透明の帯＋文字（キャプションと同じフォント・色）。
    どんな写真の上でも読めるよう、帯はキャプション背景色を72%の濃さで敷く */
